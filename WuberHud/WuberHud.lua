@@ -7669,6 +7669,73 @@ local function letGo()
 	for f in pairs(kept) do pcall(f.SetIgnoreParentAlpha, f, false) kept[f] = nil end
 end
 
+-- (2.45.0) Low graphics while in Focus (WuberHudDB.focusLow, off until you right-click the Focus button): the world is dark behind the
+-- tablet anyway. LOW is what it sets, once the fade is done. Everything a preset may drag along (TOO) is noted as well, so hidden
+-- values set by hand or by a graphics add-on come back too. Textures, anti-aliasing and the frame rate caps are left alone: the first two
+-- make the game stall. Your values (WuberHudDB.focusGfx) go back when Focus ends, at logout and /reload, and at the next login if
+-- that didn't happen. WuberHudDB.gfxMine is the last set known to be yours, for after a crash.
+local LOW = { graphicsViewDistance = 0, graphicsEnvironmentDetail = 0, graphicsGroundClutter = 0, graphicsShadowQuality = 0, graphicsLiquidDetail = 0,
+	graphicsParticleDensity = 0, graphicsSSAO = 0, graphicsDepthEffects = 0, graphicsComputeEffects = 0, RenderScale = 0.5 }
+local TOO = { "graphicsQuality", "farclip", "horizonStart", "horizonClip", "lodObjectCullSize", "lodObjectCullDist", "lodObjectMinSize", "lodObjectFadeScale",
+	"terrainLodDist", "TerrainLodDiv", "wmoLodDist", "doodadLodScale", "doodadLodDist", "entityLodDist", "groundEffectDensity", "groundEffectDist", "groundEffectFade",
+	"waterDetail", "rippleDetail", "reflectionMode", "refraction", "shadowMode", "shadowTextureSize", "shadowSoft", "shadowCull", "shadowInstancing", "shadowBlendCascades",
+	"shadowNumCascades", "shadowRt", "SSAO", "SSAOBlur", "DepthBasedOpacity", "sunShafts", "particleDensity", "particleMTDensity", "weatherDensity", "volumeFog", "volumeFogLevel" }
+local lowered = false
+local function getVar(name)
+	local fn = type(C_CVar) == "table" and C_CVar.GetCVar or GetCVar
+	local ok, v = pcall(fn, name)
+	return ok and v ~= nil and W.Plain(v) ~= nil and tostring(v) or nil
+end
+local function setVar(name, v) pcall(type(C_CVar) == "table" and C_CVar.SetCVar or SetCVar, name, tostring(v)) end
+local function same(a, b)
+	local x, y = tonumber(a), tonumber(b)
+	if x and y then return math.abs(x - y) < 0.001 end
+	return a == b
+end
+local function putBack(mine) -- presets first (they drag the rest along), then whatever still differs. True when all of it took.
+	if mine.graphicsQuality and not same(getVar("graphicsQuality"), mine.graphicsQuality) then setVar("graphicsQuality", mine.graphicsQuality) end
+	for name in pairs(LOW) do if mine[name] and not same(getVar(name), mine[name]) then setVar(name, mine[name]) end end
+	for _, name in ipairs(TOO) do if name ~= "graphicsQuality" and mine[name] and not same(getVar(name), mine[name]) then setVar(name, mine[name]) end end
+	for name in pairs(LOW) do if mine[name] and not same(getVar(name), mine[name]) then return false end end
+	return true
+end
+local function restore()
+	local mine = type(WuberHudDB) == "table" and WuberHudDB.focusGfx
+	lowered = false
+	if type(mine) ~= "table" then return end
+	if putBack(mine) then WuberHudDB.focusGfx = nil end -- (else once more when the fight is over, or at the next login)
+end
+local function lower()
+	if lowered or not WuberHudDB.focusLow or fighting() then return end
+	if type(WuberHudDB.focusGfx) == "table" then restore() end
+	if WuberHudDB.focusGfx then return end -- (never note low values as yours)
+	local mine, n = {}, 0
+	for name in pairs(LOW) do mine[name] = getVar(name) end
+	for _, name in ipairs(TOO) do mine[name] = getVar(name) end
+	WuberHudDB.focusGfx, WuberHudDB.gfxMine, lowered = mine, mine, true
+	for name, v in pairs(LOW) do
+		local now = tonumber(mine[name] or "")
+		if now and now > v then setVar(name, v) n = n + 1 end
+	end
+	return n
+end
+local function afterCrash() -- at login: still as low as Focus makes it, and that isn't how you had it
+	local mine = WuberHudDB.gfxMine
+	if type(mine) ~= "table" or not mine.RenderScale or same(mine.RenderScale, LOW.RenderScale) then return end
+	for name, v in pairs(LOW) do
+		local now = tonumber(getVar(name) or "")
+		if now and now > v + 0.001 then return end
+	end
+	if putBack(mine) then NS.say("Your graphics settings were still low from Focus, so they've been put back.") end
+end
+function NS.focusLow() return type(WuberHudDB) == "table" and WuberHudDB.focusLow == true end
+function NS.focusLowSet(want)
+	if want == nil then want = not NS.focusLow() end
+	WuberHudDB.focusLow = want or nil
+	if on and at >= 1 then if want then lower() else restore() end end
+	NS.say(want and "Low graphics in Focus: on. Your own settings come back when Focus ends." or "Low graphics in Focus: off.")
+end
+
 local function paint()
 	UIParent:SetAlpha(peek and base or base * (1 - at))
 	shade:SetAlpha(DARK * at)
@@ -7706,6 +7773,7 @@ local function build()
 			if look <= 0 then look = LOOK keepAll() end
 			at = math.min(1, at + dt / FADE)
 			paint()
+			if at >= 1 and not lowered then lower() end
 		else
 			at = at - dt / FADE
 			if at <= 0 then finish() else paint() end
@@ -7729,6 +7797,7 @@ function NS.focus(want, why)
 		paint()
 	else
 		on, peek = false, false
+		restore()
 		if why then finish() NS.say("Focus is off: " .. why .. ".") end -- (by itself: at once, without the fade)
 	end
 end
@@ -7736,10 +7805,21 @@ local WHY = { PLAYER_REGEN_DISABLED = "you're in combat", PLAYER_DEAD = "you die
 local ev = CreateFrame("Frame")
 for e in pairs(WHY) do pcall(ev.RegisterEvent, ev, e) end
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+ev:RegisterEvent("PLAYER_LOGIN")
+ev:RegisterEvent("PLAYER_LOGOUT")
 ev:SetScript("OnEvent", function(_, e)
 	if WHY[e] then
 		if on then NS.focus(false, WHY[e]) end
-	elseif not on and shade and not shade:IsShown() then letGo() end
+	elseif e == "PLAYER_LOGOUT" then
+		if type(WuberHudDB) == "table" and WuberHudDB.focusGfx then restore() lowered = true end -- (and not lowered again on the way out)
+	elseif e == "PLAYER_LOGIN" then
+		C_Timer.After(2, function()
+			if WuberHudDB.focusGfx then restore() else afterCrash() end
+		end)
+	elseif not on then
+		if WuberHudDB.focusGfx then restore() end
+		if shade and not shade:IsShown() then letGo() end
+	end
 end)
 
 -- The game's question: up from its event, or (should this version not tell) when my accept of a trade with gold in it doesn't take
@@ -8465,11 +8545,18 @@ local function build()
 		focus.icon = { SetSize = function(_, x, y) box:SetSize(x, y) end,
 			SetVertexColor = function(_, ...) for _, p in ipairs(parts) do p:SetVertexColor(...) end end }
 	end
-	focus:SetScript("OnClick", function() NS.focus() end)
+	focus:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	focus:SetScript("OnClick", function(self, button)
+		if button ~= "RightButton" then return NS.focus() end
+		NS.focusLowSet()
+		local enter = self:GetScript("OnEnter")
+		if enter and self:IsMouseOver() then enter(self) end -- (the tooltip, with the new state)
+	end)
 	focus:HookScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		GameTooltip:SetText(NS.focusOn() and "Focus is on" or "Focus")
 		GameTooltip:AddLine("Fades out everything but this tablet and Wuber's windows. Press it again to bring it all back, just as it was. Trades, mail, bags and pop-ups still show.", 1, 1, 1, true)
+		GameTooltip:AddLine("Low graphics in Focus: " .. (NS.focusLow() and "|cff5ce67aon|r" or "off") .. ". Right-click to change.", 1, 0.82, 0.3, true)
 		GameTooltip:AddLine("It ends by itself in combat. Buttons you can't see can still be clicked.", 0.7, 0.7, 0.7, true)
 		GameTooltip:Show()
 	end)
@@ -10016,7 +10103,10 @@ SlashCmdList["WUBERHUD"] = function(msg)
 	if arg == "menu" or arg == "options" or arg == "config" then return NS.hudMenu(true) end
 	if arg == "story" then return NS.story(rest) end
 	if arg == "share" then return NS.giftShare(rest) end
-	if arg == "focus" then return NS.focus() end
+	if arg == "focus" then
+		if rest:lower():find("^graphics") or rest:lower():find("^low") then return NS.focusLowSet() end
+		return NS.focus()
+	end
 	if arg == "companion" then
 		if NS.companionMenu then return NS.companionMenu(true) end
 		return say("The Wuber HUD Companion add-on isn't installed.")
@@ -10136,7 +10226,7 @@ SlashCmdList["WUBERHUD"] = function(msg)
 		NS.placeLog(hud)
 		if NS.reset then NS.reset() end
 	else
-		say("/wuhud menu: the settings menu (or click the icon on your minimap). /wuhud shows or hides it for now. /wuhud auto: only while driving. /wuhud on: always. /wuhud off: never. /wuhud chat: your whispers beside it. /wuhud log: the log beside it (/wuhud log side right, left, top, bottom or auto; /wuhud radar side ... for the map). /wuhud solo 3g: the price for when you are the only driver. /wuhud focus: only the tablet and Wuber on screen, and back. /wuhud share Name Surname: one free ride count with your other summoner. /wuhud step exact or 25: the price button's exact price, or round 25 silver steps. /wuhud look dash, glass or plain: how it looks. /wuhud tablet: the main window (HUD plus map, log and chats in one). /wuhud story: your last shift story again (demo, off, on, music off). /wuhud size 150: bigger (70 to 200). /wuhud reset: back to its first place and size." .. (NS.pair and " With the Companion: /wuhud send Name Surname on the driver, /wuhud watch Name Surname on the other; /wuhud history, /wuhud demo, /wuhud calm and /wuhud ping (the sound when your summoner needs a click) there; /wuhud companion opens its menu." or " The view on another account and the history are in the Wuber HUD Companion add-on."))
+		say("/wuhud menu: the settings menu (or click the icon on your minimap). /wuhud shows or hides it for now. /wuhud auto: only while driving. /wuhud on: always. /wuhud off: never. /wuhud chat: your whispers beside it. /wuhud log: the log beside it (/wuhud log side right, left, top, bottom or auto; /wuhud radar side ... for the map). /wuhud solo 3g: the price for when you are the only driver. /wuhud focus: only the tablet and Wuber on screen, and back (/wuhud focus graphics: with low graphics meanwhile, or not). /wuhud share Name Surname: one free ride count with your other summoner. /wuhud step exact or 25: the price button's exact price, or round 25 silver steps. /wuhud look dash, glass or plain: how it looks. /wuhud tablet: the main window (HUD plus map, log and chats in one). /wuhud story: your last shift story again (demo, off, on, music off). /wuhud size 150: bigger (70 to 200). /wuhud reset: back to its first place and size." .. (NS.pair and " With the Companion: /wuhud send Name Surname on the driver, /wuhud watch Name Surname on the other; /wuhud history, /wuhud demo, /wuhud calm and /wuhud ping (the sound when your summoner needs a click) there; /wuhud companion opens its menu." or " The view on another account and the history are in the Wuber HUD Companion add-on."))
 		return
 	end
 	refresh()

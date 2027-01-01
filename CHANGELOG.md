@@ -1,5 +1,9 @@
 # Changelog
 
+## Wuber HUD 2.45.0 (not on CurseForge yet)
+
+- Focus can lower your graphics while it's on, and puts your own settings back after. Off by default: right-click the Focus button, or `/wuhud focus graphics`
+
 ## Wuber HUD 2.44.1 (not on CurseForge yet)
 
 - The tablet flashes red and says so when a summon fails. The cast bar only turns green when the summon really went out
