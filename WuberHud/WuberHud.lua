@@ -6772,7 +6772,8 @@ end)()
 --   * Riders of the shift (WuberHudDB.gifts.picks: 0 to 3; 2.43.0: off until you turn it on): when a shift ends, that many of its riders are picked at random,
 --     weighted by their rides that shift; each is owed a free next ride (gifted when they next book, kept 14 days), and the app
 --     writes a thank-you mail for each to send from a mailbox (you press Send: add-ons can't send mail).
--- Nothing else is sent to riders: the only message is Wuber's own gift notice. (2.42.0: shared free rides whisper to your own other summoner.) Only the captain or a Warlock can gift (Wuber's rule).
+-- Sent to riders: Wuber's own gift notice, the !free answer, and (2.46.0) one hidden whisper when a free ride is waiting or used up, for Wuber
+-- Community Edition's favourites card. (2.42.0: shared free rides whisper to your own other summoner.) Only the captain or a Warlock can gift (Wuber's rule).
 ---------------------------------------------------------------------------
 ;(function()
 local EVERY = { { 0, "Off" }, { 2, "2nd" }, { 3, "3rd" }, { 4, "4th" }, { 5, "5th" } }
@@ -7082,6 +7083,76 @@ function NS.giftShare(name)
 	S.restart()
 	NS.say("Sharing free rides with " .. name .. ". On that character, type: /wuhud share " .. tostring((W.Full and W.Full(W.Me())) or "this one's name"))
 	return true
+end
+
+---------------------------------------------------------------------------
+-- (2.46.0) Telling a rider that a free ride is waiting, for the favourites card in Wuber Community Edition (4.2.0-ce.2): a hidden whisper to
+-- that rider alone, on the HUD's own prefix WuberHUD, never Wuber's: FREE~1 (one is waiting with me) or FREE~0 (not any more). Theirs
+-- shows it beside my name for 14 days; a Wuber that doesn't know it never sees it.
+--   Worked out, not pushed: every 2 s, for the riders who are surely online (on my list now, or a ride with me in the last SEEN s),
+--   whether the number differs from the last one I told them (d.told[key] = { n, at }, saved, so a /reload tells nobody twice).
+--   Only while I drive (or just after), one rider at a time, and the same rider once in GAP s at most. A rider who was never told
+--   and has nothing waiting hears nothing.
+---------------------------------------------------------------------------
+local F = { PREFIX = "WuberHUD", SEEN = 300, GAP = 60, SETTLE = 3, AFTER = 120, FORGET = 14 * 86400, since = {}, skip = {}, sentAt = -1000, droveAt = -1000 }
+function F.waiting(k, d) -- 1 or 0: a free ride settles both kinds at once, so there's never more than one
+	local o = d.owed[k]
+	if o and S.now() - (o.at or 0) <= OWED_DAYS * 86400 then return 1 end
+	local every, e = tonumber(d.every) or 0, d.tally[k]
+	return every >= 2 and e and (e.paid or 0) >= every - 1 and 1 or 0
+end
+function F.tick()
+	local DR = W.Drive
+	if type(WuberHudDB) ~= "table" or type(DR) ~= "table" then return end
+	if DR.on then F.droveAt = GetTime() end
+	if GetTime() - F.droveAt > F.AFTER then return end
+	local d, now = g(), S.now()
+	tally(d)
+	d.told = type(d.told) == "table" and d.told or {}
+	for k, t in pairs(d.told) do if type(t) ~= "table" or now - (t.at or 0) > F.FORGET then d.told[k] = nil end end
+	local online = {}
+	for k, e in pairs(d.tally) do if now - (e.at or 0) <= F.SEEN then online[k] = e.name end end
+	for k, c in pairs(DR.on and type(DR.customers) == "table" and DR.customers or {}) do if type(c) == "table" and c.name then online[key(c.name) or k] = c.name end end
+	for k in pairs(F.since) do if not online[k] then F.since[k] = nil end end
+	local CI = C_ChatInfo
+	for k, name in pairs(online) do
+		local told, n = d.told[k], F.waiting(k, d)
+		if n == (told and told.n or 0) or (F.skip[k] or 0) > now then
+			F.since[k] = nil
+		else
+			F.since[k] = F.since[k] or GetTime() -- (a moment to settle: a booking that is made free at once says so once, not twice)
+			if GetTime() - F.since[k] >= F.SETTLE and now - (told and told.at or 0) >= F.GAP and type(CI) == "table" and type(CI.SendAddonMessage) == "function" then
+				local ok, got = pcall(CI.SendAddonMessage, F.PREFIX, "FREE~" .. n, "WHISPER", name)
+				if ok and got ~= false and (type(got) ~= "number" or got == 0) then
+					d.told[k] = { n = n, at = now }
+					F.sentAt, F.to, F.was, F.since[k] = GetTime(), k, told, nil
+				end
+				return -- (one at a time; what the game held back is tried again)
+			end
+		end
+	end
+end
+function F.notFound(text) -- "No player named X ..." just after telling X: kept out of chat
+	text = W.Plain(text)
+	local fmt = ERR_CHAT_PLAYER_NOT_FOUND_S
+	if not F.to or GetTime() - F.sentAt > 5 or type(text) ~= "string" or type(fmt) ~= "string" then return false end
+	local pattern = "^" .. fmt:gsub("%%%d?%$?s", "\1"):gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):gsub("\1", "(.+)") .. "$"
+	local name = text:match(pattern)
+	return name ~= nil and key(name) == F.to
+end
+function F.start()
+	local CI = C_ChatInfo
+	if type(CI) == "table" and type(CI.RegisterAddonMessagePrefix) == "function" then pcall(CI.RegisterAddonMessagePrefix, F.PREFIX) end
+	local f = CreateFrame("Frame")
+	f:RegisterEvent("CHAT_MSG_SYSTEM")
+	f:SetScript("OnEvent", function(_, _, text)
+		if not F.notFound(text) then return end
+		g().told[F.to] = F.was -- (they never got it: told again when they're next here)
+		F.skip[F.to] = S.now() + F.SEEN
+	end)
+	local add = (type(ChatFrameUtil) == "table" and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
+	if type(add) == "function" then add("CHAT_MSG_SYSTEM", function(_, _, text) return F.notFound(text) end) end
+	C_Timer.NewTicker(2, F.tick)
 end
 
 W.Listen("DRIVE_PAID", function(name, copper, _, _, mine)
@@ -7780,6 +7851,7 @@ ev:RegisterEvent("PLAYER_LOGIN")
 ev:SetScript("OnEvent", function()
 	C_Timer.After(1, hook)
 	C_Timer.After(3, S.start) -- (2.42.0)
+	C_Timer.After(3, F.start) -- (2.46.0)
 	C_Timer.After(0.8, function()
 		if not hud then return end
 		local ok, why = pcall(build)

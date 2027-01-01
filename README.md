@@ -26,6 +26,8 @@ Open an [issue](../../issues/new/choose). Include your version and any error fro
 
 Nothing on Wuber's network. The Companion link and shared free rides send hidden whispers between your own characters, and only if you set them up. Riders who whisper `!free` get an automatic reply.
 
+If you give free rides, a rider also gets one hidden whisper when a free ride is waiting for them, and one when it's used up. Wuber Community Edition shows it on their favourites card. It goes only to that rider, just after a ride or while they're booked with you, and never on Wuber's own channels.
+
 ## Licence
 
 GPL-3.0-only, the same as Wuber.

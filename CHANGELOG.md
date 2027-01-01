@@ -1,5 +1,9 @@
 # Changelog
 
+## Wuber HUD 2.46.0 (not on CurseForge yet)
+
+- Riders with Wuber Community Edition see "Free ride" beside your name on their favourites card when one is waiting with you
+
 ## Wuber HUD 2.45.2 (not on CurseForge yet)
 
 - Elsewhere is now a card: the best place first, with a bar for each so you can compare at a glance. Hold Shift for the full figures
