@@ -1,5 +1,10 @@
 # Changelog
 
+## Wuber HUD 2.44.1 (not on CurseForge yet)
+
+- The tablet flashes red and says so when a summon fails. The cast bar only turns green when the summon really went out
+- Focus: the game's "Are you sure you want to accept this trade?" question now shows
+
 ## Wuber HUD 2.44.0 (not on CurseForge yet)
 
 - Focus: one button fades out everything except the tablet and Wuber's windows, and brings it back (`/wuhud focus`)

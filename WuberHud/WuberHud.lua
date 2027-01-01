@@ -7626,6 +7626,8 @@ end)()
 -- few game windows a driver needs (KEEP: trades, questions, mail, bags, the game menu, tooltips) are told to ignore that. The world is
 -- darkened behind it. It ends by itself in combat, when you die, on a ready check or a dungeon invite, and when the tablet closes; it
 -- is never on after a login or /reload. Only ever turned on out of combat.
+-- (2.44.1) The game's "Are you sure you want to accept this trade?" is its own locked window: no add-on may touch it, so it can't be told
+-- to stay. While it's up the interface comes back, under a cover that darkens all but that question (PEEK), and goes again after it.
 -- NS.castNow(): what I am casting, for the tablet's own cast bar: { name, from, to (GetTime), channel }, or nil.
 ---------------------------------------------------------------------------
 ;(function()
@@ -7637,6 +7639,8 @@ for i = 1, 13 do KEEP[#KEEP + 1] = "ContainerFrame" .. i end
 for i = 1, 10 do KEEP[#KEEP + 1] = "ChatFrame" .. i .. "EditBox" end -- (so what you type is seen)
 local DARK, FADE, LOOK = 0.72, 0.3, 1 -- how dark the world gets, s the fade takes, s between two looks for new windows
 local on, at, base, look = false, 0, 1, 0
+local PEEK = 0.6
+local peek, cover = false, nil
 local shade
 local kept = setmetatable({}, { __mode = "k" })
 local function fighting() return type(InCombatLockdown) == "function" and InCombatLockdown() and true or false end
@@ -7666,11 +7670,12 @@ local function letGo()
 end
 
 local function paint()
-	UIParent:SetAlpha(base * (1 - at))
+	UIParent:SetAlpha(peek and base or base * (1 - at))
 	shade:SetAlpha(DARK * at)
+	cover:SetShown(peek)
 end
 local function finish()
-	at = 0
+	at, peek = 0, false
 	paint()
 	shade:Hide()
 	letGo()
@@ -7686,6 +7691,15 @@ local function build()
 	t:SetAllPoints()
 	t:SetColorTexture(0.01, 0.008, 0.02, 1)
 	shade:Hide()
+	cover = CreateFrame("Frame", "WuberHudCover", UIParent)
+	cover:SetAllPoints(UIParent)
+	cover:SetFrameStrata("HIGH")
+	cover:SetFrameLevel(500)
+	cover:EnableMouse(false)
+	local ct = cover:CreateTexture(nil, "BACKGROUND")
+	ct:SetAllPoints()
+	ct:SetColorTexture(0.01, 0.008, 0.02, PEEK)
+	cover:Hide()
 	shade:SetScript("OnUpdate", function(_, dt)
 		if on then
 			look = look - dt
@@ -7714,7 +7728,7 @@ function NS.focus(want, why)
 		shade:Show()
 		paint()
 	else
-		on = false
+		on, peek = false, false
 		if why then finish() NS.say("Focus is off: " .. why .. ".") end -- (by itself: at once, without the fade)
 	end
 end
@@ -7727,6 +7741,37 @@ ev:SetScript("OnEvent", function(_, e)
 		if on then NS.focus(false, WHY[e]) end
 	elseif not on and shade and not shade:IsShown() then letGo() end
 end)
+
+-- The game's question: up from its event, or (should this version not tell) when my accept of a trade with gold in it doesn't take
+local function ask(up)
+	up = up and on and true or false
+	if peek == up then return end
+	peek = up
+	if shade then paint() end
+end
+local trading, agreed = false, false
+local tev = CreateFrame("Frame")
+for _, e in ipairs({ "SECURE_TRANSFER_CONFIRM_TRADE_ACCEPT", "SECURE_TRANSFER_CONFIRM_SEND_MAIL", "SECURE_TRANSFER_CANCEL", "TRADE_SHOW", "TRADE_CLOSED",
+	"TRADE_REQUEST_CANCEL", "TRADE_ACCEPT_UPDATE", "MAIL_SEND_SUCCESS", "MAIL_FAILED", "MAIL_CLOSED" }) do pcall(tev.RegisterEvent, tev, e) end
+tev:SetScript("OnEvent", function(_, e, mine)
+	if e == "SECURE_TRANSFER_CONFIRM_TRADE_ACCEPT" or e == "SECURE_TRANSFER_CONFIRM_SEND_MAIL" then return ask(true) end
+	if e == "TRADE_SHOW" then trading, agreed = true, false return end
+	if e == "TRADE_ACCEPT_UPDATE" then
+		agreed = W.Num(mine) == 1
+		if agreed then ask(false) end
+		return
+	end
+	if e == "TRADE_CLOSED" or e == "TRADE_REQUEST_CANCEL" then trading, agreed = false, false end
+	ask(false)
+end)
+if type(AcceptTrade) == "function" then
+	hooksecurefunc("AcceptTrade", function()
+		C_Timer.After(0.25, function()
+			local gold = type(GetTargetTradeMoney) == "function" and W.Num(GetTargetTradeMoney()) or 0
+			if trading and not agreed and gold > 0 then ask(true) end
+		end)
+	end)
+end
 
 local function cast(fn, channel)
 	if type(fn) ~= "function" then return nil end
@@ -7742,6 +7787,11 @@ local cev = CreateFrame("Frame")
 for _, e in ipairs({ "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED" }) do pcall(cev.RegisterUnitEvent or cev.RegisterEvent, cev, e, "player") end
 cev:SetScript("OnEvent", function() broke = GetTime() end)
 function NS.castBroke() return GetTime() - broke < 0.4 end
+-- (2.44.1) Whether a summon went out is Wuber's to say (it counts the clicks and the Soul Shard, up to a second after the portal closes):
+-- NS.summonSaid = { ok, at, name }, the last it said.
+W.Listen("DRIVE_RITUAL", function(name, phase)
+	if phase == "s" or phase == "f" then NS.summonSaid = { ok = phase == "s", at = GetTime(), name = name } end
+end)
 end)()
 
 ---------------------------------------------------------------------------
@@ -8083,16 +8133,43 @@ end
 
 -- (2.44.0) The tablet's cast bar, on every app: a line along the top of the dock, and a small bar with the seconds in the action light.
 -- Gold fills for a cast, violet runs down for a channel (one of over a minute only glows), then a green flash, or a red one if it broke.
-local castWas, castEnd, castGood = nil, -100, true
+-- (2.44.1) After a summon it waits for Wuber's word (NS.summonSaid) before it turns green or red, and a summon that failed makes the whole
+-- tablet flash red twice and says so in the action light. A channel cut short just goes: nothing tells whether it did its work.
+local castWas, castEnd, castGood = nil, -100, nil -- castGood: true, false, or nil (can't tell)
+local waitTill, SAY_WAIT, FAIL_FOR, FAIL_SAY = nil, 2.5, 1.2, 5
 local CAST, CHANNEL, FLASH_FOR = { 1, 0.78, 0.25 }, { 0.72, 0.5, 1 }, 0.6
 local function drawCast(clock)
 	local a, t = bezel and bezel.action, GetTime()
 	if not a or not bezel.castLine then return end
 	local c = NS.castNow()
+	local said = NS.summonSaid
 	if c then
-		castWas, castEnd = c, -100
+		c.ritual = type(W.Drive) == "table" and W.Drive.cast ~= nil or castWas ~= nil and castWas.ritual and castWas.name == c.name
+		castWas, castEnd, waitTill = c, -100, nil
 	elseif castWas then
-		castWas, castEnd, castGood = nil, t, not NS.castBroke()
+		local was = castWas
+		castWas = nil
+		if NS.castBroke() then castEnd, castGood = t, false
+		elseif was.ritual then waitTill = t + SAY_WAIT
+		elseif was.channel and t < was.to - 0.3 then castEnd = -100
+		else castEnd, castGood = t, true end
+	end
+	if waitTill then
+		if said and said.at > waitTill - SAY_WAIT - 0.5 then
+			waitTill, castEnd, castGood = nil, t, said.ok
+		elseif t > waitTill then waitTill = nil end
+	end
+	-- the whole tablet, for a summon that failed
+	local ago = said and not said.ok and t - said.at or 100
+	bezel.fail:SetShown(ago < FAIL_FOR)
+	if ago < FAIL_FOR then bezel.fail:SetAlpha(0.5 * math.abs(math.sin(ago / FAIL_FOR * 2 * math.pi))) end
+	if ago < FAIL_SAY then
+		a.head:SetText("SUMMON FAILED")
+		a.head:SetTextColor(1, 0.4, 0.35)
+		if a.kind ~= "go" then
+			a.what:SetText(tostring(said.name or ""):gsub("%-.*$", "") .. "")
+			a.what:SetTextColor(1, 1, 1)
+		end
 	end
 	local frac, col, alpha, left = nil, nil, 1, nil
 	if c then
@@ -8104,12 +8181,14 @@ local function drawCast(clock)
 		else
 			frac = math.max(0, math.min(1, c.channel and left / all or (t - c.from) / all))
 		end
-		if a.kind == "idle" then
+		if a.kind == "idle" and ago >= FAIL_SAY then
 			a.head:SetText(c.channel and "CHANNELLING" or "CASTING")
 			a.head:SetTextColor(col[1], col[2], col[3])
 			a.what:SetText(c.name)
 			a.what:SetTextColor(0.8, 0.78, 0.86)
 		end
+	elseif waitTill then
+		frac, col, alpha = 1, CHANNEL, 0.35 + 0.15 * math.sin(clock * 8)
 	elseif t - castEnd < FLASH_FOR then
 		frac, col, alpha = 1, castGood and { 0.36, 0.9, 0.45 } or { 1, 0.3, 0.25 }, 1 - (t - castEnd) / FLASH_FOR
 	end
@@ -8405,6 +8484,14 @@ local function build()
 	b.castEdge = glyph(screen, "tb_shadow", 22, { 1, 1, 1 }, "OVERLAY")
 	b.castEdge:SetPoint("CENTER", b.castLine, "RIGHT", 0, 0)
 	b.castEdge:Hide()
+	-- the red over all of it when a summon fails: above the HUD and the app, and never in the way of the mouse
+	local fail = CreateFrame("Frame", nil, b)
+	fail:SetAllPoints(b)
+	fail:SetFrameStrata("HIGH")
+	fail:EnableMouse(false)
+	nine(fail, "tb_round", 33, "OVERLAY", 7, { 1, 0.12, 0.1 }, 1.5)
+	fail:Hide()
+	b.fail = fail
 	-- the action light, on the dock's left (Compact is on its right)
 	local act = CreateFrame("Frame", nil, screen)
 	act:SetSize(160, 40)
