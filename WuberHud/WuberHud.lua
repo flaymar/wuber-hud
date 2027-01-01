@@ -7671,11 +7671,16 @@ end
 
 -- (2.45.0) Low graphics while in Focus (WuberHudDB.focusLow, off until you right-click the Focus button): the world is dark behind the
 -- tablet anyway. LOW is what it sets, once the fade is done. Everything a preset may drag along (TOO) is noted as well, so hidden
--- values set by hand or by a graphics add-on come back too. Textures, anti-aliasing and the frame rate caps are left alone: the first two
--- make the game stall. Your values (WuberHudDB.focusGfx) go back when Focus ends, at logout and /reload, and at the next login if
+-- values set by hand or by a graphics add-on come back too. Texture quality and anti-aliasing are left alone: they make the game stall.
+-- (2.45.1, learnt from Potato Mode by Anita Lift, GPL-3.0) In a raid group the game uses a second set of the same settings (raidGraphics...),
+-- so both are set; the new lighting and texture filtering go down too; particles stop at 1, as 0 isn't there on every PC; and the frame
+-- rate is capped (CAPS), which is what frees the PC for your other windows. While Potato Mode has this window asleep, it's left to that. Your values (WuberHudDB.focusGfx) go back when Focus ends, at logout and /reload, and at the next login if
 -- that didn't happen. WuberHudDB.gfxMine is the last set known to be yours, for after a crash.
 local LOW = { graphicsViewDistance = 0, graphicsEnvironmentDetail = 0, graphicsGroundClutter = 0, graphicsShadowQuality = 0, graphicsLiquidDetail = 0,
-	graphicsParticleDensity = 0, graphicsSSAO = 0, graphicsDepthEffects = 0, graphicsComputeEffects = 0, RenderScale = 0.5 }
+	graphicsParticleDensity = 1, graphicsSSAO = 0, graphicsDepthEffects = 0, graphicsComputeEffects = 0, graphicsSpellDensity = 0, graphicsLightMode = 0 }
+for name, v in pairs((function() local o = {} for k, v in pairs(LOW) do o["raidG" .. k:sub(2)] = v end return o end)()) do LOW[name] = v end
+LOW.RenderScale, LOW.textureFilteringMode = 0.5, 0
+local CAPS = { { "useMaxFPS", "maxFPS", 30 }, { "useMaxFPSBk", "maxFPSBk", 20 } } -- the switch, its number, and the most in Focus
 local TOO = { "graphicsQuality", "farclip", "horizonStart", "horizonClip", "lodObjectCullSize", "lodObjectCullDist", "lodObjectMinSize", "lodObjectFadeScale",
 	"terrainLodDist", "TerrainLodDiv", "wmoLodDist", "doodadLodScale", "doodadLodDist", "entityLodDist", "groundEffectDensity", "groundEffectDist", "groundEffectFade",
 	"waterDetail", "rippleDetail", "reflectionMode", "refraction", "shadowMode", "shadowTextureSize", "shadowSoft", "shadowCull", "shadowInstancing", "shadowBlendCascades",
@@ -7696,7 +7701,9 @@ local function putBack(mine) -- presets first (they drag the rest along), then w
 	if mine.graphicsQuality and not same(getVar("graphicsQuality"), mine.graphicsQuality) then setVar("graphicsQuality", mine.graphicsQuality) end
 	for name in pairs(LOW) do if mine[name] and not same(getVar(name), mine[name]) then setVar(name, mine[name]) end end
 	for _, name in ipairs(TOO) do if name ~= "graphicsQuality" and mine[name] and not same(getVar(name), mine[name]) then setVar(name, mine[name]) end end
+	for _, c in ipairs(CAPS) do for i = 2, 1, -1 do if mine[c[i]] and not same(getVar(c[i]), mine[c[i]]) then setVar(c[i], mine[c[i]]) end end end
 	for name in pairs(LOW) do if mine[name] and not same(getVar(name), mine[name]) then return false end end
+	for _, c in ipairs(CAPS) do for i = 1, 2 do if mine[c[i]] and not same(getVar(c[i]), mine[c[i]]) then return false end end end
 	return true
 end
 local function restore()
@@ -7705,19 +7712,34 @@ local function restore()
 	if type(mine) ~= "table" then return end
 	if putBack(mine) then WuberHudDB.focusGfx = nil end -- (else once more when the fight is over, or at the next login)
 end
+local told = false
 local function lower()
 	if lowered or not WuberHudDB.focusLow or fighting() then return end
+	local potato = rawget(_G, "PotatoModeCharDB")
+	if type(potato) == "table" and potato.potato == true then return end
 	if type(WuberHudDB.focusGfx) == "table" then restore() end
 	if WuberHudDB.focusGfx then return end -- (never note low values as yours)
-	local mine, n = {}, 0
+	local mine, n, no = {}, 0, 0
 	for name in pairs(LOW) do mine[name] = getVar(name) end
 	for _, name in ipairs(TOO) do mine[name] = getVar(name) end
+	for _, c in ipairs(CAPS) do for i = 1, 2 do mine[c[i]] = getVar(c[i]) end end
 	WuberHudDB.focusGfx, WuberHudDB.gfxMine, lowered = mine, mine, true
 	for name, v in pairs(LOW) do
 		local now = tonumber(mine[name] or "")
-		if now and now > v then setVar(name, v) n = n + 1 end
+		if now and now > v then
+			setVar(name, v)
+			if same(getVar(name), v) then n = n + 1 else no = no + 1 end
+		end
 	end
-	return n
+	for _, c in ipairs(CAPS) do
+		local use, most = tonumber(mine[c[1]] or ""), tonumber(mine[c[2]] or "")
+		if use and most and (use == 0 or most > c[3]) then setVar(c[2], c[3]) setVar(c[1], 1) end
+	end
+	if not told then -- (once a session)
+		told = true
+		NS.say(("Low graphics: %d settings turned down%s, and at most %d frames a second here (%d while you're in another window). All back when Focus ends."):format(n,
+			no > 0 and (" (the game refused " .. no .. ")") or "", CAPS[1][3], CAPS[2][3]))
+	end
 end
 local function afterCrash() -- at login: still as low as Focus makes it, and that isn't how you had it
 	local mine = WuberHudDB.gfxMine

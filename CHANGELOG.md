@@ -1,5 +1,9 @@
 # Changelog
 
+## Wuber HUD 2.45.1 (not on CurseForge yet)
+
+- Low graphics in Focus now works in raid groups, turns down the new lighting, and caps the frame rate to free your PC for other windows. Thanks to Potato Mode (GPL-3.0) for showing the way
+
 ## Wuber HUD 2.45.0 (not on CurseForge yet)
 
 - Focus can lower your graphics while it's on, and puts your own settings back after. Off by default: right-click the Focus button, or `/wuhud focus graphics`
