@@ -7621,6 +7621,130 @@ end)
 end)()
 
 ---------------------------------------------------------------------------
+-- (2.44.0) Focus: everything but the tablet and Wuber's windows fades out, and back with the same button (the dock, /wuhud focus).
+-- Nothing is moved, hidden or saved: the game's whole interface (UIParent) is made see-through, and Wuber's frames, the HUD's and the
+-- few game windows a driver needs (KEEP: trades, questions, mail, bags, the game menu, tooltips) are told to ignore that. The world is
+-- darkened behind it. It ends by itself in combat, when you die, on a ready check or a dungeon invite, and when the tablet closes; it
+-- is never on after a login or /reload. Only ever turned on out of combat.
+-- NS.castNow(): what I am casting, for the tablet's own cast bar: { name, from, to (GetTime), channel }, or nil.
+---------------------------------------------------------------------------
+;(function()
+local KEEP = { "TradeFrame", "MailFrame", "OpenMailFrame", "MerchantFrame", "GossipFrame", "GameMenuFrame", "SettingsPanel", "AddonList",
+	"GameTooltip", "ItemRefTooltip", "ReadyCheckFrame", "LFGDungeonReadyPopup", "ContainerFrameCombinedBags", "UIErrorsFrame",
+	"DropDownList1", "DropDownList2", "BugSackFrame" }
+for i = 1, 4 do KEEP[#KEEP + 1] = "StaticPopup" .. i end
+for i = 1, 13 do KEEP[#KEEP + 1] = "ContainerFrame" .. i end
+for i = 1, 10 do KEEP[#KEEP + 1] = "ChatFrame" .. i .. "EditBox" end -- (so what you type is seen)
+local DARK, FADE, LOOK = 0.72, 0.3, 1 -- how dark the world gets, s the fade takes, s between two looks for new windows
+local on, at, base, look = false, 0, 1, 0
+local shade
+local kept = setmetatable({}, { __mode = "k" })
+local function fighting() return type(InCombatLockdown) == "function" and InCombatLockdown() and true or false end
+
+local function keep(f)
+	if type(f) ~= "table" or kept[f] or type(f.SetIgnoreParentAlpha) ~= "function" then return end
+	if f.IsForbidden and f:IsForbidden() then return end
+	if f.IsIgnoringParentAlpha and f:IsIgnoringParentAlpha() then return end
+	if pcall(f.SetIgnoreParentAlpha, f, true) then kept[f] = true end
+end
+local function ours(f) -- Wuber's and the HUD's by name; Wuber's toasts have none, and are known by their parts
+	if f.IsForbidden and f:IsForbidden() then return false end
+	local name = f.GetName and f:GetName()
+	if type(name) == "string" then return name:find("^Wuber") ~= nil end
+	return rawget(f, "card") ~= nil and rawget(f, "medal") ~= nil
+end
+local function keepAll()
+	for _, name in ipairs(KEEP) do keep(rawget(_G, name)) end
+	for _, f in ipairs({ UIParent:GetChildren() }) do
+		local ok, is = pcall(ours, f)
+		if ok and is then keep(f) end
+	end
+end
+local function letGo()
+	if fighting() then return end -- (they can stay as they are till the fight is over: with the interface back it makes no difference)
+	for f in pairs(kept) do pcall(f.SetIgnoreParentAlpha, f, false) kept[f] = nil end
+end
+
+local function paint()
+	UIParent:SetAlpha(base * (1 - at))
+	shade:SetAlpha(DARK * at)
+end
+local function finish()
+	at = 0
+	paint()
+	shade:Hide()
+	letGo()
+end
+local function build()
+	shade = CreateFrame("Frame", "WuberHudShade", UIParent)
+	shade:SetAllPoints(UIParent)
+	shade:SetFrameStrata("BACKGROUND")
+	shade:SetFrameLevel(0)
+	shade:EnableMouse(false)
+	shade:SetIgnoreParentAlpha(true)
+	local t = shade:CreateTexture(nil, "BACKGROUND")
+	t:SetAllPoints()
+	t:SetColorTexture(0.01, 0.008, 0.02, 1)
+	shade:Hide()
+	shade:SetScript("OnUpdate", function(_, dt)
+		if on then
+			look = look - dt
+			if look <= 0 then look = LOOK keepAll() end
+			at = math.min(1, at + dt / FADE)
+			paint()
+		else
+			at = at - dt / FADE
+			if at <= 0 then finish() else paint() end
+		end
+	end)
+end
+
+function NS.focusOn() return on end
+-- want: true, false, or nil for the other one. why: said in chat when it ends by itself.
+function NS.focus(want, why)
+	if want == nil then want = not on end
+	if want == on then return end
+	if want then
+		if fighting() then return NS.say("Focus can't start in combat.") end
+		if not (NS.tabletOn and NS.tabletOn() and hud and hud:IsShown()) then return NS.say("Focus needs the tablet: open it first with /wuhud tablet.") end
+		if not shade then build() end
+		if not shade:IsShown() then base = UIParent:GetAlpha() or 1 end -- (not while it's still fading back)
+		on, look = true, LOOK
+		keepAll()
+		shade:Show()
+		paint()
+	else
+		on = false
+		if why then finish() NS.say("Focus is off: " .. why .. ".") end -- (by itself: at once, without the fade)
+	end
+end
+local WHY = { PLAYER_REGEN_DISABLED = "you're in combat", PLAYER_DEAD = "you died", READY_CHECK = "there's a ready check", LFG_PROPOSAL_SHOW = "your dungeon group is ready" }
+local ev = CreateFrame("Frame")
+for e in pairs(WHY) do pcall(ev.RegisterEvent, ev, e) end
+ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+ev:SetScript("OnEvent", function(_, e)
+	if WHY[e] then
+		if on then NS.focus(false, WHY[e]) end
+	elseif not on and shade and not shade:IsShown() then letGo() end
+end)
+
+local function cast(fn, channel)
+	if type(fn) ~= "function" then return nil end
+	local ok, name, _, _, from, to = pcall(fn, "player")
+	if not ok then return nil end
+	name, from, to = W.Str(name), W.Num(from), W.Num(to) -- (nil when the game keeps them secret)
+	if not name or not from or not to then return nil end
+	return { name = name, from = from / 1000, to = to / 1000, channel = channel }
+end
+function NS.castNow() return cast(UnitCastingInfo, false) or cast(UnitChannelInfo, true) end
+local broke = -100
+local cev = CreateFrame("Frame")
+for _, e in ipairs({ "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED" }) do pcall(cev.RegisterUnitEvent or cev.RegisterEvent, cev, e, "player") end
+cev:SetScript("OnEvent", function() broke = GetTime() end)
+function NS.castBroke() return GetTime() - broke < 0.4 end
+end)()
+
+---------------------------------------------------------------------------
 -- (2.13.0) The tablet: the HUD's main window, like a car's centre screen beside Wuber's phone. One device round it all:
 --   a status bar on top, the HUD on the left, and on the right one app at a time (Map, Log or Chats) chosen in the dock below.
 --   WuberHudDB.tablet = true; WuberHudDB.tabletApp: "map", "log" or "chat". It moves and sizes with the HUD (drag it anywhere,
@@ -7918,6 +8042,7 @@ local function drawAction(clock)
 	if not a then return end
 	local ok, kind, title = pcall(actionNow)
 	if not ok then kind = "idle" end
+	a.kind = kind
 	local C = NS.colours
 	if kind == "go" or kind == "alert" then
 		local beat = 0.5 + 0.5 * math.sin(clock * 6)
@@ -7956,6 +8081,49 @@ local function drawAction(clock)
 	end
 end
 
+-- (2.44.0) The tablet's cast bar, on every app: a line along the top of the dock, and a small bar with the seconds in the action light.
+-- Gold fills for a cast, violet runs down for a channel (one of over a minute only glows), then a green flash, or a red one if it broke.
+local castWas, castEnd, castGood = nil, -100, true
+local CAST, CHANNEL, FLASH_FOR = { 1, 0.78, 0.25 }, { 0.72, 0.5, 1 }, 0.6
+local function drawCast(clock)
+	local a, t = bezel and bezel.action, GetTime()
+	if not a or not bezel.castLine then return end
+	local c = NS.castNow()
+	if c then
+		castWas, castEnd = c, -100
+	elseif castWas then
+		castWas, castEnd, castGood = nil, t, not NS.castBroke()
+	end
+	local frac, col, alpha, left = nil, nil, 1, nil
+	if c then
+		local all = c.to - c.from
+		left = math.max(0, c.to - t)
+		col = c.channel and CHANNEL or CAST
+		if all <= 0 or all > 60 then
+			frac, left, alpha = 1, nil, 0.6 + 0.3 * math.sin(clock * 4)
+		else
+			frac = math.max(0, math.min(1, c.channel and left / all or (t - c.from) / all))
+		end
+		if a.kind == "idle" then
+			a.head:SetText(c.channel and "CHANNELLING" or "CASTING")
+			a.head:SetTextColor(col[1], col[2], col[3])
+			a.what:SetText(c.name)
+			a.what:SetTextColor(0.8, 0.78, 0.86)
+		end
+	elseif t - castEnd < FLASH_FOR then
+		frac, col, alpha = 1, castGood and { 0.36, 0.9, 0.45 } or { 1, 0.3, 0.25 }, 1 - (t - castEnd) / FLASH_FOR
+	end
+	for _, x in ipairs({ bezel.castLine, bezel.castEdge, a.castTrack, a.castBar }) do x:SetShown(frac ~= nil) end
+	a.secs:SetText(left and (a.kind == "idle" or a.kind == "wait") and ("%.1f"):format(left) or "") -- (the longer heads need the room)
+	if not frac then return end
+	local wide = math.max(1, (bezel.screen:GetWidth() or 0) - 44)
+	bezel.castLine:SetWidth(math.max(1, wide * frac))
+	bezel.castLine:SetVertexColor(col[1], col[2], col[3], alpha)
+	bezel.castEdge:SetVertexColor(col[1], col[2], col[3], c and 0.9 * alpha or 0)
+	a.castBar:SetWidth(math.max(1, 140 * frac))
+	a.castBar:SetVertexColor(col[1], col[2], col[3], alpha)
+end
+
 -- In or out of the tablet. Out: the panels come back as they were before.
 function NS.setTablet(on)
 	if on then
@@ -7969,6 +8137,7 @@ function NS.setTablet(on)
 		if NS.tabletSplash then NS.tabletSplash() end
 	else
 		WuberHudDB.tablet = nil
+		NS.focus(false)
 		local w = type(WuberHudDB.tabletWas) == "table" and WuberHudDB.tabletWas or {}
 		WuberHudDB.tabletWas = nil
 		NS.tabletLayout()
@@ -7995,7 +8164,7 @@ end
 local splash, splashAt = nil, nil
 local SPLASH_FOR, SPLASH_FADE = 1.3, 0.45
 local function splashFrame()
-	local f = CreateFrame("Frame", nil, UIParent)
+	local f = CreateFrame("Frame", "WuberHudSplash", UIParent)
 	splash = f
 	f:SetFrameStrata("HIGH")
 	f:EnableMouse(false)
@@ -8183,7 +8352,7 @@ local function build()
 		btn:SetScript("OnClick", function() show(btn.id) end)
 		b.apps[i] = btn
 	end
-	local compact = dockButton(screen, 72, "tb_compact", "Compact")
+	local compact = dockButton(screen, 62, "tb_compact", "Compact")
 	compact:SetPoint("BOTTOMRIGHT", -14, 12)
 	compact:SetScript("OnClick", function() NS.setTablet(false) end)
 	compact:HookScript("OnEnter", function(self)
@@ -8194,6 +8363,48 @@ local function build()
 	end)
 	compact:HookScript("OnLeave", function() GameTooltip:Hide() end)
 	b.compact = compact
+	-- (2.44.0) Focus, beside it. Its picture is drawn here: the four corners of a frame, and a dot
+	local focus = dockButton(screen, each, "tb_round", "Focus")
+	focus:SetPoint("RIGHT", compact, "LEFT", -2, 0)
+	focus.icon:Hide()
+	do
+		local box, parts = CreateFrame("Frame", nil, focus), {}
+		box:SetPoint("TOP", 0, -5)
+		box:SetSize(20, 20)
+		for _, q in ipairs({ { "TOPLEFT", 1, -1 }, { "TOPRIGHT", -1, -1 }, { "BOTTOMLEFT", 1, 1 }, { "BOTTOMRIGHT", -1, 1 } }) do
+			for _, wh in ipairs({ { 6, 2 }, { 2, 6 } }) do
+				local p = box:CreateTexture(nil, "OVERLAY")
+				p:SetTexture("Interface\\Buttons\\WHITE8X8")
+				p:SetSize(wh[1], wh[2])
+				p:SetPoint(q[1], q[2], q[3])
+				parts[#parts + 1] = p
+			end
+		end
+		local dot = glyph(box, "tb_round", 6, MUTED)
+		dot:SetPoint("CENTER", 0, 0)
+		parts[#parts + 1] = dot
+		focus.icon = { SetSize = function(_, x, y) box:SetSize(x, y) end,
+			SetVertexColor = function(_, ...) for _, p in ipairs(parts) do p:SetVertexColor(...) end end }
+	end
+	focus:SetScript("OnClick", function() NS.focus() end)
+	focus:HookScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:SetText(NS.focusOn() and "Focus is on" or "Focus")
+		GameTooltip:AddLine("Fades out everything but this tablet and Wuber's windows. Press it again to bring it all back, just as it was. Trades, mail, bags and pop-ups still show.", 1, 1, 1, true)
+		GameTooltip:AddLine("It ends by itself in combat. Buttons you can't see can still be clicked.", 0.7, 0.7, 0.7, true)
+		GameTooltip:Show()
+	end)
+	focus:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	b.focus = focus
+	-- the cast line along the top of the dock
+	b.castLine = screen:CreateTexture(nil, "ARTWORK")
+	b.castLine:SetTexture("Interface\\Buttons\\WHITE8X8")
+	b.castLine:SetHeight(3)
+	b.castLine:SetPoint("BOTTOMLEFT", 22, DOCK + 3)
+	b.castLine:Hide()
+	b.castEdge = glyph(screen, "tb_shadow", 22, { 1, 1, 1 }, "OVERLAY")
+	b.castEdge:SetPoint("CENTER", b.castLine, "RIGHT", 0, 0)
+	b.castEdge:Hide()
 	-- the action light, on the dock's left (Compact is on its right)
 	local act = CreateFrame("Frame", nil, screen)
 	act:SetSize(160, 40)
@@ -8210,6 +8421,18 @@ local function build()
 	act.what = words(act, "caption", "LEFT", "medium")
 	act.what:SetPoint("TOPLEFT", 34, -21)
 	act.what:SetWidth(120)
+	act.secs = words(act, "caption", "RIGHT")
+	act.secs:SetPoint("TOPRIGHT", -10, -6)
+	act.castTrack = act:CreateTexture(nil, "ARTWORK")
+	act.castTrack:SetColorTexture(1, 1, 1, 0.1)
+	act.castTrack:SetSize(140, 2)
+	act.castTrack:SetPoint("BOTTOMLEFT", 10, 2)
+	act.castTrack:Hide()
+	act.castBar = act:CreateTexture(nil, "OVERLAY")
+	act.castBar:SetTexture("Interface\\Buttons\\WHITE8X8")
+	act.castBar:SetHeight(2)
+	act.castBar:SetPoint("LEFT", act.castTrack, "LEFT")
+	act.castBar:Hide()
 	act:EnableMouse(true)
 	tip(act, "Action", "Red: Wuber's big button needs your click (summon, accept the trade, thank...). Press it in Wuber, on this window. Amber: Wuber or your crew is busy. The tablet only shows it: it never presses anything.")
 	act:HookScript("OnEnter", function() -- (2.25.0: what to do when riders may not see you)
@@ -8236,7 +8459,8 @@ local function build()
 	local spin, clock = 0, 0
 	local function animate(dt)
 		clock = clock + dt
-		local buttons = { compact }
+		focus.isOn = NS.focusOn()
+		local buttons = { compact, focus }
 		for _, x in ipairs(b.apps) do buttons[#buttons + 1] = x end
 		for _, x in ipairs(buttons) do
 			x.hover = ease(x.hover, x.over and 1 or 0, dt)
@@ -8254,6 +8478,7 @@ local function build()
 		gear.tex:SetVertexColor(gc[1], gc[2], gc[3], 1)
 		b.liveDot:SetAlpha(0.55 + 0.45 * (0.5 + 0.5 * math.sin(clock * 3)))
 		drawAction(clock)
+		drawCast(clock)
 		drawNotes()
 		stepSplash()
 	end
@@ -8268,7 +8493,7 @@ local function build()
 		NS.tabletLayout() -- (the clock, the flame, the shards, the unread count, and the HUD's height as its list grows)
 	end)
 	hud:HookScript("OnShow", function() NS.tabletLayout() end)
-	hud:HookScript("OnHide", function() if bezel then bezel:Hide() end if splash then splash:Hide() end end)
+	hud:HookScript("OnHide", function() NS.focus(false) if bezel then bezel:Hide() end if splash then splash:Hide() end end)
 	hud:HookScript("OnSizeChanged", function() NS.tabletLayout() end)
 
 	-- inside the tablet the panels' own buttons (the HUD's Map and Log, the map's x, the Chat tab) pick the app instead
@@ -9704,6 +9929,7 @@ SlashCmdList["WUBERHUD"] = function(msg)
 	if arg == "menu" or arg == "options" or arg == "config" then return NS.hudMenu(true) end
 	if arg == "story" then return NS.story(rest) end
 	if arg == "share" then return NS.giftShare(rest) end
+	if arg == "focus" then return NS.focus() end
 	if arg == "companion" then
 		if NS.companionMenu then return NS.companionMenu(true) end
 		return say("The Wuber HUD Companion add-on isn't installed.")
@@ -9823,7 +10049,7 @@ SlashCmdList["WUBERHUD"] = function(msg)
 		NS.placeLog(hud)
 		if NS.reset then NS.reset() end
 	else
-		say("/wuhud menu: the settings menu (or click the icon on your minimap). /wuhud shows or hides it for now. /wuhud auto: only while driving. /wuhud on: always. /wuhud off: never. /wuhud chat: your whispers beside it. /wuhud log: the log beside it (/wuhud log side right, left, top, bottom or auto; /wuhud radar side ... for the map). /wuhud solo 3g: the price for when you are the only driver. /wuhud share Name Surname: one free ride count with your other summoner. /wuhud step exact or 25: the price button's exact price, or round 25 silver steps. /wuhud look dash, glass or plain: how it looks. /wuhud tablet: the main window (HUD plus map, log and chats in one). /wuhud story: your last shift story again (demo, off, on, music off). /wuhud size 150: bigger (70 to 200). /wuhud reset: back to its first place and size." .. (NS.pair and " With the Companion: /wuhud send Name Surname on the driver, /wuhud watch Name Surname on the other; /wuhud history, /wuhud demo, /wuhud calm and /wuhud ping (the sound when your summoner needs a click) there; /wuhud companion opens its menu." or " The view on another account and the history are in the Wuber HUD Companion add-on."))
+		say("/wuhud menu: the settings menu (or click the icon on your minimap). /wuhud shows or hides it for now. /wuhud auto: only while driving. /wuhud on: always. /wuhud off: never. /wuhud chat: your whispers beside it. /wuhud log: the log beside it (/wuhud log side right, left, top, bottom or auto; /wuhud radar side ... for the map). /wuhud solo 3g: the price for when you are the only driver. /wuhud focus: only the tablet and Wuber on screen, and back. /wuhud share Name Surname: one free ride count with your other summoner. /wuhud step exact or 25: the price button's exact price, or round 25 silver steps. /wuhud look dash, glass or plain: how it looks. /wuhud tablet: the main window (HUD plus map, log and chats in one). /wuhud story: your last shift story again (demo, off, on, music off). /wuhud size 150: bigger (70 to 200). /wuhud reset: back to its first place and size." .. (NS.pair and " With the Companion: /wuhud send Name Surname on the driver, /wuhud watch Name Surname on the other; /wuhud history, /wuhud demo, /wuhud calm and /wuhud ping (the sound when your summoner needs a click) there; /wuhud companion opens its menu." or " The view on another account and the history are in the Wuber HUD Companion add-on."))
 		return
 	end
 	refresh()

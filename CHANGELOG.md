@@ -1,5 +1,10 @@
 # Changelog
 
+## Wuber HUD 2.44.0 (not on CurseForge yet)
+
+- Focus: one button fades out everything except the tablet and Wuber's windows, and brings it back (`/wuhud focus`)
+- The tablet has its own cast bar, on every app
+
 ## Wuber HUD 2.43.0 (not on CurseForge yet)
 
 - Riders of the Shift is off for new users, and picking a driving style no longer changes it. If you already have it on, it stays on
