@@ -1,0 +1,7 @@
+This add-on is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License, version 3 only (GPL-3.0-only), as published by the Free Software Foundation.
+It is distributed WITHOUT ANY WARRANTY. Full licence text: https://www.gnu.org/licenses/gpl-3.0.txt
+
+Unofficial. Not made or endorsed by the Wuber team, and not affiliated with Blizzard Entertainment.
+Wuber is (c) its author and released under GPL-3.0-only; Wuber's art and logo are not part of this add-on.
+World of Warcraft is a trademark of Blizzard Entertainment.

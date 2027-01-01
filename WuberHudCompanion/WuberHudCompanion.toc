@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: Wuber HUD Companion (unofficial)
+## Notes: For drivers who summon on a second screen: a live view of your Wuber driver on your main character, plus a day-by-day history of fares and gold. Needs Wuber and Wuber HUD. /wuhud history
+## Author: Flaymar
+## Version: 1.2.1
+## X-License: GPL-3.0-only
+## IconTexture: Interface\Icons\INV_Misc_Spyglass_02
+## RequiredDeps: Wuber, WuberHud
+## SavedVariables: WuberHudCompanionDB
+## Category: Transportation
+## X-Category: Transportation
+
+WuberHudCompanion.lua

@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: Wuber HUD (unofficial)
+## Notes: An unofficial driver dashboard for Wuber: your share of the rides, the shared price, traffic and demand where you park. Read-only: sends nothing on Wuber's network. /wuhud
+## Author: Flaymar
+## Version: 2.42.1
+## X-License: GPL-3.0-only
+## IconTexture: Interface\Icons\Spell_Shadow_Twilight
+## RequiredDeps: Wuber
+## SavedVariablesPerCharacter: WuberHudDB
+## Category: Transportation
+## X-Category: Transportation
+
+WuberHud.lua

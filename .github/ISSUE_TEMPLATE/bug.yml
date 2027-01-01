@@ -1,0 +1,35 @@
+name: Something isn't working
+description: Report a bug in Wuber HUD or the Companion
+labels: [bug]
+body:
+  - type: dropdown
+    id: addon
+    attributes:
+      label: Which add-on?
+      options: [Wuber HUD, Wuber HUD Companion, Not sure]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown in the game's add-on list
+      placeholder: 2.42.1
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Please leave out other players' names.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be repeated?
+  - type: textarea
+    id: error
+    attributes:
+      label: Error from BugSack, if there is one
+      render: text
