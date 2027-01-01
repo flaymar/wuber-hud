@@ -1966,6 +1966,10 @@ end
 local function gold(copper) return coins(math.floor(copper / 10000 + 0.5) * 10000) end
 
 local function placesTip(owner)
+	if NS.placesCard(owner) then return end
+	NS.placesText(owner)
+end
+function NS.placesText(owner) -- (2.45.2: all of it in words, for the plain look and while Shift is held)
 	local p, tip = model.places, GameTooltip
 	tip:SetOwner(owner, "ANCHOR_RIGHT")
 	tip:ClearLines()
@@ -1994,6 +1998,170 @@ local function placesTip(owner)
 	tip:AddLine("All rides seen there in the last hour you were open, at their drivers' prices, shared by the drivers there and you as one more. A place needs 3 different drivers heard before it gets a figure. An estimate: a place far off is heard less well, so it may be better than it looks. Leave some gold for the time it takes to move.", 0.7, 0.7, 0.7, true)
 	tip:Show()
 end
+
+-- (2.45.2) Elsewhere as a card: the answer first, then the best places with a bar each (mine in violet, green where it beats mine), and
+-- the ones there's too little to say about in one line. Shift shows the full figures (placesText), and so does the plain look. It
+-- watches its owner's hover itself, so nothing else needs to hide it.
+;(function()
+local WIDE, PAD_, ROW_, BEST, UNSURE = 320, 14, 46, 5, 5
+local VIO, LINE_, SOFT = { 0.72, 0.5, 1 }, { 0.34, 0.76, 0.44 }, { 0.67, 0.64, 0.75 }
+local frame, owner_, wait = nil, nil, 0
+local function fs(size, justify, weight, colour)
+	local t = NS.theme().Text(frame, size, "white", justify, weight)
+	t:SetWordWrap(false)
+	if colour then t:SetTextColor(colour[1], colour[2], colour[3]) end
+	return t
+end
+local function flat(layer, h, c, a)
+	local t = frame:CreateTexture(nil, layer)
+	t:SetTexture("Interface\\Buttons\\WHITE8X8")
+	t:SetHeight(h)
+	t:SetVertexColor(c[1], c[2], c[3], a or 1)
+	return t
+end
+local function label(row) return tostring(W.PlaceLabel(row.place)) end
+
+local draw
+local function build()
+	frame = CreateFrame("Frame", "WuberHudPlaces", hud)
+	frame:SetFrameStrata("TOOLTIP")
+	frame:SetClampedToScreen(true)
+	frame:EnableMouse(false)
+	frame:SetWidth(WIDE)
+	NS.nine(frame, "tb_shadow", 30, "BACKGROUND", -8, { 0, 0, 0, 0.7 }, -10)
+	NS.nine(frame, "tb_round", 14, "BACKGROUND", -7, { 0.36, 0.3, 0.56 })
+	NS.nine(frame, "tb_round", 13, "BACKGROUND", -6, { 0.075, 0.065, 0.12 }, 1)
+	frame.title = fs("sub", "LEFT", "bold")
+	frame.title:SetPoint("TOPLEFT", PAD_, -12)
+	frame.title:SetText("Elsewhere")
+	frame.unit = fs("caption", "RIGHT", "medium", SOFT)
+	frame.unit:SetPoint("TOPRIGHT", -PAD_, -14)
+	frame.unit:SetText("gold an hour, for one driver")
+	frame.head = fs("caption", "LEFT", "bold")
+	frame.head:SetPoint("TOPLEFT", PAD_, -34)
+	frame.head:SetWidth(WIDE - PAD_ * 2)
+	frame.rows = {}
+	for i = 1, BEST do
+		local r, y = {}, -58 - (i - 1) * ROW_
+		r.name = fs("caption", "LEFT", "bold")
+		r.name:SetPoint("TOPLEFT", PAD_, y)
+		r.name:SetWidth(210)
+		r.each = fs("caption", "RIGHT", "bold", { 1, 0.82, 0.35 })
+		r.each:SetPoint("TOPRIGHT", -PAD_, y)
+		r.track = flat("BORDER", 5, { 1, 1, 1 }, 0.08)
+		r.track:SetPoint("TOPLEFT", PAD_, y - 15)
+		r.track:SetWidth(WIDE - PAD_ * 2)
+		r.bar = flat("ARTWORK", 5, LINE_)
+		r.bar:SetPoint("LEFT", r.track, "LEFT")
+		r.sub = fs("caption", "LEFT", "medium", SOFT)
+		r.sub:SetPoint("TOPLEFT", PAD_, y - 23)
+		r.sub:SetWidth(200)
+		r.drivers = fs("caption", "RIGHT", "medium", SOFT)
+		r.drivers:SetPoint("TOPRIGHT", -PAD_, y - 23)
+		frame.rows[i] = r
+	end
+	frame.line = flat("BORDER", 1, { 1, 1, 1 }, 0.1)
+	frame.unsure = fs("caption", "LEFT", "medium", SOFT)
+	frame.unsure:SetWordWrap(true)
+	frame.unsure:SetWidth(WIDE - PAD_ * 2)
+	frame.foot = fs("caption", "LEFT", "medium", { 0.48, 0.45, 0.57 })
+	frame.foot:SetText("An estimate from the last hour. Hold Shift for more.")
+	frame:SetScript("OnUpdate", function(_, dt)
+		if not (owner_ and owner_:IsVisible() and owner_:IsMouseOver()) then
+			owner_ = nil
+			frame:Hide()
+			return
+		end
+		if IsShiftKeyDown and IsShiftKeyDown() then
+			frame:SetAlpha(0)
+			if not GameTooltip:IsOwned(owner_) then NS.placesText(owner_) end
+			return
+		end
+		if GameTooltip:IsOwned(owner_) then GameTooltip:Hide() end
+		frame:SetAlpha(1)
+		wait = wait - dt
+		if wait <= 0 then wait = 1 draw() end
+	end)
+	frame:Hide()
+end
+
+function draw()
+	local p = model and model.places
+	if not p then return end
+	-- the places with enough to go on, best first, mine always among them
+	local list, unsure = {}, {}
+	for _, row in ipairs(p.list) do
+		if row.here or (row.seen >= PLACE_RIDES and not row.few) then list[#list + 1] = row
+		elseif row.seen >= 1 then unsure[#unsure + 1] = row end
+	end
+	while #list > BEST do
+		local cut = #list
+		if list[cut].here then cut = cut - 1 end
+		table.remove(list, cut)
+	end
+	-- the answer
+	local b, w, here = p.better, p.wanted, p.here
+	if p.secs < PLACE_SECS then
+		NS.put(frame.head, ("Still measuring: %s of the 15 minutes it needs"):format(duration(p.secs)), AMBER)
+	elseif b then
+		NS.put(frame.head, ("%s: about %s more than here"):format(label(b), gold(b.each - here.each)), GREEN)
+	elseif w then
+		NS.put(frame.head, ("%s: %d waiting, and no driver there"):format(tostring(W.PlaceLabel(w.place)), w.riders), AMBER)
+	else
+		NS.put(frame.head, "Nowhere clearly better than here", WHITE)
+	end
+	local most = 1
+	for _, row in ipairs(list) do most = math.max(most, row.each or 0) end
+	for i, r in ipairs(frame.rows) do
+		local row = list[i]
+		for _, x in pairs(r) do x:SetShown(row ~= nil) end
+		if row then
+			local c = row.here and VIO or here and row.each > here.each and LINE_ or { 0.5, 0.48, 0.6 }
+			NS.put(r.name, label(row) .. (row.here and ", you're here" or ""), row.here and VIO or WHITE)
+			r.each:SetText("~" .. gold(row.each))
+			r.bar:SetWidth(math.max(2, (WIDE - PAD_ * 2) * (row.each or 0) / most))
+			r.bar:SetVertexColor(c[1], c[2], c[3], 1)
+			local rides, n = math.floor(row.rides + 0.5), math.max(1, math.floor(row.drivers + 0.5))
+			r.sub:SetText(("%d ride%s an hour%s"):format(rides, rides == 1 and "" or "s", row.price and (", about " .. coins(math.floor(row.price / 2500 + 0.5) * 2500)) or ""))
+			r.drivers:SetText(("%d driver%s"):format(n, n == 1 and "" or "s"))
+		end
+	end
+	local y = -58 - #list * ROW_
+	if #list == 0 then y = -56 end
+	frame.line:ClearAllPoints()
+	frame.line:SetPoint("TOPLEFT", PAD_, y)
+	frame.line:SetWidth(WIDE - PAD_ * 2)
+	y = y - 9
+	frame.unsure:SetShown(#unsure > 0 or #list == 0)
+	if #unsure > 0 or #list == 0 then
+		local names = {}
+		for i = 1, math.min(UNSURE, #unsure) do names[i] = label(unsure[i]) end
+		frame.unsure:SetText(#unsure == 0 and "No rides seen anywhere yet." or ("Too early to say: " .. table.concat(names, ", ") .. (#unsure > UNSURE and (" +" .. (#unsure - UNSURE) .. " more") or "")))
+		frame.unsure:ClearAllPoints()
+		frame.unsure:SetPoint("TOPLEFT", PAD_, y)
+		y = y - (frame.unsure:GetStringHeight() or 12) - 6
+	end
+	frame.foot:ClearAllPoints()
+	frame.foot:SetPoint("TOPLEFT", PAD_, y)
+	frame:SetHeight(-y + 12 + 12)
+end
+
+-- True when the card shows; false where the text has to do (no design parts, or the plain look)
+function NS.placesCard(owner)
+	if not (NS.theme and NS.theme() and NS.nine and NS.look and NS.look() ~= "plain") then return false end
+	if not frame then build() end
+	if owner_ ~= owner or not frame:IsShown() then
+		owner_, wait = owner, 1
+		GameTooltip:Hide()
+		frame:ClearAllPoints()
+		frame:SetPoint("LEFT", owner, "RIGHT", 14, 0)
+		frame:SetAlpha(1)
+		draw()
+		frame:Show()
+	end
+	return true
+end
+end)()
 
 local LIGHT_NAMES = { "SPEED", "AVAILABLE", "READY" } -- (2.33.2: was FREE, now that free means a gifted ride)
 local function lightTip(owner)
@@ -3127,7 +3295,7 @@ local function draw()
 	f:SetHeight(f.listTop + LINE * (shown + (extra and 1 or 0)) + PAD - 2)
 
 	if GameTooltip:IsShown() then
-		if GameTooltip:IsOwned(f) then tooltip(f) elseif GameTooltip:IsOwned(f.places) then placesTip(f.places) elseif GameTooltip:IsOwned(f.share) then shareTip(f.share) elseif GameTooltip:IsOwned(f.best) then bestTip(f.best)
+		if GameTooltip:IsOwned(f) then tooltip(f) elseif GameTooltip:IsOwned(f.places) then NS.placesText(f.places) elseif GameTooltip:IsOwned(f.share) then shareTip(f.share) elseif GameTooltip:IsOwned(f.best) then bestTip(f.best)
 		else
 			for _, l in ipairs(f.lights) do if GameTooltip:IsOwned(l) then lightTip(l) end end
 		end
@@ -7973,6 +8141,7 @@ local function nine(f, file, px, layer, sub, colour, inset)
 	obj:SetColor(colour or { 1, 1, 1 })
 	return obj
 end
+NS.nine = nine
 local function mix(a, b, k) return { a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k } end
 local function words(parent, size, justify, weight)
 	local fs = T and T.Text(parent, size, "white", justify, weight or "bold") or NS.text(parent, justify)

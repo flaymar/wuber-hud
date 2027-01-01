@@ -1,5 +1,9 @@
 # Changelog
 
+## Wuber HUD 2.45.2 (not on CurseForge yet)
+
+- Elsewhere is now a card: the best place first, with a bar for each so you can compare at a glance. Hold Shift for the full figures
+
 ## Wuber HUD 2.45.1 (not on CurseForge yet)
 
 - Low graphics in Focus now works in raid groups, turns down the new lighting, and caps the frame rate to free your PC for other windows. Thanks to Potato Mode (GPL-3.0) for showing the way
