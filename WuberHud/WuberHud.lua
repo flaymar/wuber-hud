@@ -1630,15 +1630,15 @@ local BUSY_FREE, QUIET_FREE, SNOOZE = 0.4, 0.7, 1800
 --   and every other driver is busy · wait: seconds between steps · shards: low on Soul Shards (under 20), step up sooner (busy +15 %)
 local STYLES = {
 	{ id = "generous", name = "Generous", blurb = "Rider-first: always the cheapest, lots of free rides.",
-		steps = { solo = false, cheap = false, busy = false }, every = 2, picks = 3 },
+		steps = { solo = false, cheap = false, busy = false }, every = 2 },
 	{ id = "chill", name = "Chill", blurb = "Second screen, casual gold: matches the cheapest, climbs slowly when alone.",
-		steps = { solo = true, soloFree = 0.7, wait = 900, cheap = false, busy = false }, every = 5, picks = 2 },
+		steps = { solo = true, soloFree = 0.7, wait = 900, cheap = false, busy = false }, every = 5 },
 	{ id = "balanced", name = "Balanced", blurb = "A bit of everything, and it minds your shards.",
-		steps = { solo = true, soloFree = 0.7, wait = 600, cheap = true, busy = true, busyFree = 0.4, shards = true }, every = 5, picks = 2 },
+		steps = { solo = true, soloFree = 0.7, wait = 600, cheap = true, busy = true, busyFree = 0.4, shards = true }, every = 5 },
 	{ id = "busy", name = "Busy", blurb = "Keep the riders coming: cheapest, up only when swamped.",
-		steps = { solo = true, soloFree = 0.3, wait = 600, cheap = false, busy = true, busyFree = 0.25 }, every = 5, picks = 1 },
+		steps = { solo = true, soloFree = 0.3, wait = 600, cheap = false, busy = true, busyFree = 0.25 }, every = 5 },
 	{ id = "gold", name = "Gold", blurb = "Gold an hour is all that matters: steps up whenever it can.",
-		steps = { solo = true, soloFree = 0.8, wait = 600, cheap = true, busy = true, busyFree = 0.55 }, every = 0, picks = 0 },
+		steps = { solo = true, soloFree = 0.8, wait = 600, cheap = true, busy = true, busyFree = 0.55 }, every = 0 },
 }
 NS.STYLES = STYLES
 local BALANCED = STYLES[3].steps
@@ -1651,7 +1651,7 @@ function NS.styleSet(id)
 			WuberHudDB.steps, WuberHudDB.style = c, id
 			local gd = type(WuberHudDB.gifts) == "table" and WuberHudDB.gifts or {}
 			if st.every >= 2 and not gd.since then gd.since = time() end
-			gd.every, gd.picks = st.every, st.picks
+			gd.every = st.every -- (2.43.0: a style leaves riders of the shift as you have them)
 			WuberHudDB.gifts = gd
 			return st
 		end
@@ -6601,7 +6601,7 @@ end)()
 --   * every Nth ride free (WuberHudDB.gifts.every: 2 to 5, or off): once a rider has had N-1 paid rides with you since their last
 --     free one (Wuber's own log, DR.FaresSince), their next booking is gifted as soon as it's listed, before you cast, so Wuber's
 --     greeting says "The ride is free." (with Wuber's own greeting wording) and their Wuber tells them.
---   * Riders of the shift (WuberHudDB.gifts.picks: 0, 1, 3 or 5): when a shift ends, that many of its riders are picked at random,
+--   * Riders of the shift (WuberHudDB.gifts.picks: 0 to 3; 2.43.0: off until you turn it on): when a shift ends, that many of its riders are picked at random,
 --     weighted by their rides that shift; each is owed a free next ride (gifted when they next book, kept 14 days), and the app
 --     writes a thank-you mail for each to send from a mailbox (you press Send: add-ons can't send mail).
 -- Nothing else is sent to riders: the only message is Wuber's own gift notice. (2.42.0: shared free rides whisper to your own other summoner.) Only the captain or a Warlock can gift (Wuber's rule).
@@ -6614,7 +6614,7 @@ local GREEN, GOLD, MUTED, VIOLET, AMBER = { 0.36, 0.9, 0.45 }, { 1, 0.82, 0.3 },
 local frame
 local function g()
 	local d = WuberHudDB.gifts
-	if type(d) ~= "table" then d = { every = 0, picks = 3 } WuberHudDB.gifts = d end
+	if type(d) ~= "table" then d = { every = 0, picks = 0 } WuberHudDB.gifts = d end
 	d.last = type(d.last) == "table" and d.last or {}   -- [key] = when the HUD last gave them a free ride
 	d.owed = type(d.owed) == "table" and d.owed or {}   -- [key] = { name, at, rides, place }
 	d.gone = type(d.gone) == "table" and d.gone or {}   -- [key] = when a free ride they were owed was used or dropped (2.42.0)
@@ -7133,7 +7133,7 @@ function NS.giftShiftEnd(sum)
 	end
 	NS.lastPicks = { at = time(), names = list }
 	if #list > 0 then
-		NS.say("Riders of the shift: " .. table.concat(list, ", ") .. ". Their next ride is free. The Style app has a thank-you mail for each.")
+		NS.say("Riders of the shift: " .. table.concat(list, ", ") .. ". Their next ride is free. You can send each a thank-you mail from the Style app if you like.")
 		if NS.notify then NS.notify("trophy") end
 	end
 	return list
@@ -7245,7 +7245,6 @@ local function build()
 				if sp.busy then o[#o + 1] = "busy" end
 				return o end)(), ", "), 0.7, 0.7, 0.7, 1, 1, 1)
 			GameTooltip:AddDoubleLine("Free ride", st.every >= 2 and ("every " .. st.every .. (st.every == 2 and "nd" or st.every == 3 and "rd" or "th")) or "off", 0.7, 0.7, 0.7, 1, 1, 1)
-			GameTooltip:AddDoubleLine("Riders of the shift", st.picks > 0 and tostring(st.picks) or "off", 0.7, 0.7, 0.7, 1, 1, 1)
 			GameTooltip:Show()
 		end)
 		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -7355,7 +7354,7 @@ local function build()
 	f.l2:SetText("Riders of the shift")
 	f.picks = {}
 	for i, p in ipairs(PICKS) do
-		local b = chip(f, 40, p[2], function() g().picks = p[1] WuberHudDB.style = "custom" applyMessages() f.draw() end)
+		local b = chip(f, 40, p[2], function() g().picks = p[1] applyMessages() f.draw() end)
 		b.v = p[1]
 		f.picks[i] = b
 	end
@@ -7399,6 +7398,25 @@ local function build()
 	-- owed
 	f.l3 = text(f, "body", "LEFT", "bold")
 	f.l3:SetText("Riders of the shift: free ride waiting")
+	-- (2.43.0) every waiting free ride taken back at once: a second click within 4 s does it
+	f.clear = chip(f, 64, "Clear all", function(self)
+		if GetTime() > (self.sure or 0) then
+			self.sure = GetTime() + 4
+		else
+			self.sure = nil
+			local ks = {}
+			for k in pairs(g().owed) do ks[#ks + 1] = k end
+			for _, k in ipairs(ks) do S.drop(k) end
+		end
+		f.draw()
+	end)
+	f.clear:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+		GameTooltip:AddLine("Clear all", 1, 1, 1)
+		GameTooltip:AddLine("Cancels every free ride waiting here. Anyone you've mailed has been promised theirs. Click twice to do it.", 0.8, 0.8, 0.8, true)
+		GameTooltip:Show()
+	end)
+	f.clear:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	f.rows = {}
 	for i = 1, 4 do -- (2.35.1: four, with "+N more" under them, so it stays on the page)
 		local r = CreateFrame("Frame", nil, f)
@@ -7413,7 +7431,7 @@ local function build()
 		r.mail:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 			GameTooltip:AddLine("Thank-you mail", 1, 1, 1)
-			GameTooltip:AddLine("At an open mailbox: fills in their name and a thank-you saying their next summon is free. You press Send.", 0.8, 0.8, 0.8, true)
+			GameTooltip:AddLine("At an open mailbox: fills in their name and a thank-you saying their next summon is free. It's optional, and nothing goes until you press Send.", 0.8, 0.8, 0.8, true)
 			GameTooltip:Show()
 		end)
 		r.mail:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -7461,7 +7479,7 @@ local function build()
 		f.picksNote:SetShown(onGifts)
 		f.l3:SetShown(onGifts)
 		f.given:SetShown(onGifts)
-		if not onGifts then for _, r in ipairs(f.rows) do r:Hide() end f.none:Hide() end
+		if not onGifts then for _, r in ipairs(f.rows) do r:Hide() end f.none:Hide() f.clear:Hide() end
 		if onStyle then
 			local ys = -130
 			f.l4:ClearAllPoints()
@@ -7518,8 +7536,11 @@ local function build()
 		f.picksNote:ClearAllPoints()
 		f.picksNote:SetPoint("TOPLEFT", 12, y - 46)
 		f.picksNote:SetWidth(W_ - 24)
-		f.picksNote:SetText((tonumber(d.picks) or 0) > 0 and ("At the end of a shift, %d picked at random (more rides, better odds) get a free next ride and a thank-you mail.")
-			:format(d.picks) or "Off.")
+		local nPicks = tonumber(d.picks) or 0
+		f.pickNow:SetShown(nPicks > 0)
+		f.picksNote:SetText(nPicks > 0
+			and ("When you end a shift, %s of its riders %s picked at random to get their next ride free (more rides, better odds). Mail is optional: it's never sent for you."):format(nPicks, nPicks == 1 and "is" or "are")
+			or "Off. Turn it on to give a few random riders their next ride free when you end a shift. It's separate from the free ride above, and you never have to send mail.")
 		y = y - 46 - (f.picksNote:GetStringHeight() or 14) - 14
 		f.l3:ClearAllPoints()
 		f.l3:SetPoint("TOPLEFT", 12, y)
@@ -7532,8 +7553,17 @@ local function build()
 			if (a.o.mailed ~= nil) ~= (b.o.mailed ~= nil) then return a.o.mailed == nil end
 			return (a.o.at or 0) > (b.o.at or 0)
 		end)
-		f.l3:SetText(("Riders of the shift: free ride waiting (%d)"):format(#list))
-		local most = sharing and #f.rows - 1 or #f.rows -- (2.42.0: one fewer when the sharing line is there, so it stays on the page)
+		-- (2.43.0) off and nobody waiting: nothing to show here
+		local quiet = nPicks == 0 and #list == 0
+		f.l3:SetShown(not quiet)
+		f.l3:SetText(("%s (%d)"):format(nPicks > 0 and "Free ride waiting" or "Still waiting for a free ride", #list))
+		f.clear:SetShown(#list > 0)
+		f.clear:ClearAllPoints()
+		f.clear:SetPoint("TOPRIGHT", -12, y + 25)
+		f.clear.label:SetText(GetTime() <= (f.clear.sure or 0) and "Sure?" or "Clear all")
+		if quiet then y = y + 22 end
+		-- (2.43.0) as many names as the page has room for, with the lines under them
+		local most = math.max(1, math.min(#f.rows, math.floor(((f:GetHeight() or 420) + y - 62) / 24)))
 		for i, r in ipairs(f.rows) do
 			local e = i <= most and list[i] or nil
 			r:SetShown(e ~= nil)
@@ -7549,11 +7579,11 @@ local function build()
 				y = y - 24
 			end
 		end
-		f.none:SetShown(#list == 0 or #list > most)
+		f.none:SetShown(not quiet and (#list == 0 or #list > most))
 		f.none:ClearAllPoints()
 		f.none:SetPoint("TOPLEFT", 12, y)
 		f.none:SetText(#list == 0 and "Nobody right now." or ("+%d more (each waits until they next book, or %d days)"):format(#list - most, OWED_DAYS))
-		if #list == 0 or #list > most then y = y - 18 end
+		if not quiet and (#list == 0 or #list > most) then y = y - 18 end
 		-- given
 		local n, worth, since = 0, 0, time() - 86400
 		for _, e in ipairs(d.given) do if (e.t or 0) >= since then n, worth = n + 1, worth + (e.worth or 0) end end

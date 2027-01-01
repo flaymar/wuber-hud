@@ -1,5 +1,12 @@
 # Changelog
 
+## Wuber HUD 2.43.0 (not on CurseForge yet)
+
+- Riders of the Shift is off for new users, and picking a driving style no longer changes it. If you already have it on, it stays on
+- Riders of the Shift now explains what it does, and that sending mail is optional
+- New Clear all button for free rides still waiting
+- Tell us whether to keep or remove it: #3
+
 ## Wuber HUD 2.42.2 (not on CurseForge yet)
 
 - Fixed: the friendly nameplates tip in Traffic stayed after turning them on, and clicking it did nothing (#2)
