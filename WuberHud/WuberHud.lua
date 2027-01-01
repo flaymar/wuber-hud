@@ -5091,7 +5091,30 @@ local function build()
 		list[i] = l
 	end
 	-- (2.39.0) friendly nameplates off: the other pads can only borrow your target and group. A tip, with a click to turn them on.
+	-- (2.42.2) The setting has two names, by game version: nameplateShowFriends, and the newer nameplateShowFriendlyPlayers. Whichever
+	-- the game has is read and set (nil: it has neither, so no tip). Right-click: no tip any more (WuberHudDB.npTipOff).
+	local PLATES = { "nameplateShowFriends", "nameplateShowFriendlyPlayers" }
+	local function plate(name, value)
+		local CV = type(C_CVar) == "table" and C_CVar or {}
+		local fn
+		if value then fn = CV.SetCVar or SetCVar else fn = CV.GetCVar or GetCVar end
+		if type(fn) ~= "function" then return nil end
+		local ok, v = pcall(fn, name, value)
+		return ok and v or nil
+	end
+	function f.platesOn()
+		local known = nil
+		for _, name in ipairs(PLATES) do
+			local v = plate(name)
+			if v ~= nil then
+				if tostring(v) == "1" then return true end
+				known = false
+			end
+		end
+		return known
+	end
 	local tip = CreateFrame("Button", nil, f)
+	tip:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	tip:SetHeight(16)
 	tip:SetPoint("BOTTOMLEFT", 12, 4)
 	tip:SetPoint("BOTTOMRIGHT", -12, 4)
@@ -5102,12 +5125,19 @@ local function build()
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		GameTooltip:AddLine("Friendly nameplates", 1, 1, 1)
 		GameTooltip:AddLine("With them on, the riders at the other places are played in 3D by real players around you (never your group). Click to turn them on; Shift+V turns them off and on.", 0.8, 0.8, 0.8, true)
+		GameTooltip:AddLine("Right-click to hide this tip for good.", 0.8, 0.8, 0.8, true)
 		GameTooltip:Show()
 	end)
 	tip:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	tip:SetScript("OnClick", function(self)
+	tip:SetScript("OnClick", function(self, button)
+		if button == "RightButton" then
+			WuberHudDB.npTipOff = true
+			self:Hide()
+			return
+		end
 		if InCombatLockdown and InCombatLockdown() then say("Nameplates can't be changed in combat: try again after.") return end
-		if SetCVar then pcall(SetCVar, "nameplateShowFriends", "1") end
+		for _, name in ipairs(PLATES) do if plate(name) ~= nil then plate(name, "1") end end
+		if not f.platesOn() then return say("Couldn't turn them on from here. Press Shift+V, or turn on friendly nameplates in the game's options.") end
 		self:Hide()
 		say("Friendly nameplates are on (Shift+V turns them off and on).")
 	end)
@@ -5139,7 +5169,7 @@ local function build()
 				elseif age < 3600 then hour[e.place], totalRest = (hour[e.place] or 0) + 1, totalRest + 1 end
 			end
 			f.totals:SetText(("%d waiting · %d summoning · %d landed in 10 min"):format(waiting, busy, inTen))
-			if f.npTip and GetCVar then f.npTip:SetShown(GetCVar("nameplateShowFriends") ~= "1") end
+			if f.npTip then f.npTip:SetShown(not WuberHudDB.npTipOff and f.platesOn() == false) end
 			f.empty:SetShown(#data == 0)
 			for i, r in ipairs(rows) do
 				local s = data[i]

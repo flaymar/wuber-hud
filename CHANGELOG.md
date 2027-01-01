@@ -1,5 +1,10 @@
 # Changelog
 
+## Wuber HUD 2.42.2 (not on CurseForge yet)
+
+- Fixed: the friendly nameplates tip in Traffic stayed after turning them on, and clicking it did nothing (#2)
+- Right-click the tip to hide it for good
+
 ## Wuber HUD 2.42.1
 
 - Shared free rides show your other summoner's full name
