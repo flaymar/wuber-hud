@@ -1,5 +1,11 @@
 # Changelog
 
+## Wuber HUD 2.58.0 (not on CurseForge yet)
+
+- The walkout follows the whole ride: the tunnel lights up while you summon, riders step out of it as they land and wait on stage until they've paid, then celebrate and leave. Up to three at once, and screens on the wall show where everyone is when there are several
+- Focus shows your health and mana under the tablet, with how many summons your mana is good for
+- Warlocks get a Life Tap button there. It lights up when the riders on the way need more mana than you have, and can't be clicked when it would leave you under 35% health or break a summon. `/wuhud tap 50` sets the limit, `/wuhud tap off` turns it off
+
 ## Wuber HUD 2.57.1 (not on CurseForge yet)
 
 - "7 of 77 at this price" under your share is no longer cut off

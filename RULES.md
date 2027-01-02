@@ -49,6 +49,7 @@ Listed so that they're decided on, not forgotten. Nothing may be added here with
 | `DR.SetTemplate` | Your thank-you and tip messages, if you picked a wording in the HUD. Your own words are kept and can be restored |
 | Older handlers without pcall | Most event and timer handlers from before these rules |
 | Free-ride whisper to riders | Follows from turning free rides on. It has no switch of its own |
+| The Life Tap button (`SecureActionButtonTemplate`) | The game's own secure button: one click of the player, one Life Tap. The HUD only decides whether it can be clicked, never clicks it. Asked for by Tim, 2 January 2027 |
 | The global `T` | A slip: several tablet apps look for Wuber's fonts under a name that's out of reach there, so they use the game's plain font. Fixing it changes how they look, so it waits for its own version |
 
 ## 5. Tests

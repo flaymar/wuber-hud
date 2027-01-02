@@ -3115,6 +3115,15 @@ local function drawRows(rows_, more, m, most, fixed, top, line)
 	return shown + (extra and 1 or 0)
 end
 
+-- How many riders are on the way: asked, invited, in the group, being summoned or with the summon on their screen
+function NS.lineNow()
+	local n = 0
+	for _, x in pairs(type(W.Drive) == "table" and type(W.Drive.customers) == "table" and W.Drive.customers or {}) do
+		local st = type(x) == "table" and not x.crewRide and x.state
+		if st == "queued" or st == "invited" or st == "joined" or st == "summoning" or st == "waiting" then n = n + 1 end
+	end
+	return n
+end
 -- (2.52.0) The crew view's own figures, in the places of those that are the leader's
 function NS.crewModel(m)
 	local c = earn.crew or { rides = 0, copper = 0, mine = 0, mineCopper = 0 }
@@ -3123,12 +3132,7 @@ function NS.crewModel(m)
 	m.crew.shift = c
 	m.crew.mood = (L["Riders book %s, who leads this crew: the share, the price and the other places are on that HUD. You took %d of the crew's %d rides this shift."]):format(m.crew.name, c.mine, c.rides)
 	m.lights[2] = { value = math.floor(c.mineCopper / 10000 + 0.5) .. L[" gold"], colour = c.mineCopper > 0 and GREEN or GREY, why = L["What riders paid to this character this shift."] }
-	local n = 0
-	for _, x in pairs(type(W.Drive) == "table" and type(W.Drive.customers) == "table" and W.Drive.customers or {}) do
-		local st = type(x) == "table" and not x.crewRide and x.state
-		if st == "queued" or st == "invited" or st == "joined" or st == "summoning" or st == "waiting" then n = n + 1 end
-	end
-	m.crew.line = n
+	m.crew.line = NS.lineNow()
 	-- (2.53.0) what other places earn rests on the drivers this window hears, far fewer than the leader's with a scout: not shown at all
 	m.places = { list = {}, secs = 0, off = true }
 end
@@ -5221,22 +5225,26 @@ end)
 end)()
 
 ---------------------------------------------------------------------------
--- (2.55.0) The walkout: the Traffic page in the crew view, where the only riders are our own. When one of them has paid, their real character
--- comes out of the tunnel, down the ramp between the crowd, strikes a pose and steps into the portal, with their name on the screen.
---   NS.walkoutAdd{ name, model, bio, copper, tip }: one more walkout, MOST at most in line; older than STALE s when it's their turn: skipped.
---   NS.walkoutLay(page, top, height, m): the page lays the stage out each second and shows it; m: the model (who's next in line).
---   /wuhud walkout: one with your own character, on any page layout, to see it.
+-- (2.58.0) The walkout, told as it happens: where the riders of this HUD are, on a stage. The Traffic page of the crew view, and of any driver who
+-- chose it (WuberHudDB.stage). The tunnel is the summoning portal: it wakes while somebody is being summoned. Who lands comes out of it in
+-- person, down the ramp, and waits on the stage until they've paid (SLOTS at a time); then a pose (coins for a tip) and off into the city.
+--   The screen along the bottom: the one thing to know now. The screens on the wall: everyone on the way, once there are two or more.
+--   NS.walkoutArrive{ key, name, model, bio }: they landed. NS.walkoutAdd{ key, name, model, bio, copper, tip }: they paid.
+--   NS.walkoutLay(page, top, height): the page lays the stage out each second and shows it. NS.riders(): everyone on the way, furthest along first.
+--   /wuhud walkout: a rehearsal with your own character.
 -- Only drawn on your own screen: nothing is sent.
 ---------------------------------------------------------------------------
 ;(function()
 local MEDIA = "Interface\\AddOns\\WuberHud\\Media\\"
-local WALK, POSE, GATE, LONG = 0.9, 5.4, 7.2, 9.6  -- s from the start: the walk begins, the pose, into the portal, the end
-local MOST, STALE, BACK = 3, 40, 0.34              -- BACK: how big they are at the door
-local DOOR, MARK = 0.45, 0.32                      -- where their feet are, as a part of the stage's height: at the door, on the portal
+local WALK, CHEER, OFF = 3.4, 2.4, 1.5             -- s: down the ramp, the pose, off the stage
+local STALE, UNPAID, FRESH = 40, 300, 5            -- s: a payment this old isn't played; who never pays leaves the stage; "just arrived"
+local BACK, DOOR, MARK = 0.34, 0.45, 0.31          -- how big they are at the door; where their feet are (part of the height): at the door, on the stage
+local SLOTS = { { 0.5, 1, 0 }, { 0.37, 0.84, 0.05 }, { 0.63, 0.84, 0.05 } } -- across, size, a little further back
 local LAMPS, LAMP_Y = { 0.12, 0.28, 0.72, 0.88 }, 0.12
 local POSES = { 66, 68, 82, 69, 70 }               -- wave, cheer, flex, dance, laugh
 local GOLD, WHITE, SOFT, VIOLET = { 1, 0.82, 0.3 }, { 1, 1, 1 }, { 0.72, 0.68, 0.84 }, { 0.66, 0.46, 1 }
-local st, line, show, demoTill = nil, {}, nil, 0
+local GREEN, AMBER, BLUE = { 0.36, 0.9, 0.45 }, { 1, 0.7, 0.3 }, { 0.5, 0.75, 1 }
+local st, actors, early, demoTill, demoFrom = nil, {}, {}, 0, nil
 
 local function tex(file, layer, sub, add)
 	local t = st:CreateTexture(nil, layer, nil, sub or 0)
@@ -5256,6 +5264,9 @@ local function turn(t, a)
 	t:SetTexCoord(0.5 - c - s, 0.5 - c + s, 0.5 - c + s, 0.5 + c + s, 0.5 + c - s, 0.5 - c - s, 0.5 + c + s, 0.5 + c - s)
 end
 local function ease(k) k = math.max(0, math.min(1, k)) return k * k * (3 - 2 * k) end
+local function paint(t, c) t:SetVertexColor(c[1], c[2], c[3]) end
+local function write(fs, text, c) fs:SetText(text) fs:SetTextColor(c[1], c[2], c[3]) end
+local function since(s) s = math.max(0, math.floor(s)) return ("%d:%02d"):format(math.floor(s / 60), s % 60) end
 
 -- "Level 60 Night Elf Druid", while they're in the group
 function NS.riderBio(unit)
@@ -5267,44 +5278,121 @@ function NS.riderBio(unit)
 	return { words = (out:gsub("^%s+", "")), colour = type(c) == "table" and { c.r, c.g, c.b } or nil }
 end
 
+---------------------------------------------------------------------------
+-- Who is where, from Wuber's list
+---------------------------------------------------------------------------
+local RANK = { summoning = 6, waiting = 5, arrived = 4, joined = 3, invited = 2, queued = 1 }
+local function full(name) return tostring(W.Full and W.Full(name) or name) end
+local function customers() return type(W.Drive) == "table" and type(W.Drive.customers) == "table" and W.Drive.customers or {} end
+function NS.riders()
+	local out = {}
+	for key, c in pairs(customers()) do
+		if type(c) == "table" and not c.crewRide and RANK[c.state] and type(c.name) == "string" then
+			out[#out + 1] = { key = W.Key and W.Key(c.name) or key, name = c.name, state = c.state, at = tonumber(c.at), rank = RANK[c.state], c = c }
+		end
+	end
+	table.sort(out, function(a, b)
+		if a.rank ~= b.rank then return a.rank > b.rank end
+		if (a.at or 0) ~= (b.at or 0) then return (a.at or 0) < (b.at or 0) end
+		return a.key < b.key
+	end)
+	return out
+end
+local function due(c)
+	local d = type(W.Drive) == "table" and type(W.Drive.Due) == "function" and select(2, pcall(W.Drive.Due, c))
+	if type(d) == "number" then return d end
+	return c.gifted and 0 or math.max(0, (tonumber(c.price) or 0) - (tonumber(c.paid) or 0))
+end
+-- what the screens say of them: short (on the wall), long (along the bottom), colour
+local function say(r, now)
+	local s, t = r.state, r.at and since(now - r.at) or nil
+	if s == "summoning" then return L["summoning"], L["SUMMONING NOW"], VIOLET end
+	if s == "waiting" then return t and (L["has summon %s"]):format(t) or L["has summon"], L["SUMMON SENT, THEY HAVE TO ACCEPT IT"], AMBER end
+	if s == "arrived" then
+		local d = due(r.c)
+		if d > 0 then return (L["owes %s"]):format(NS.coins(d)), L["HERE, WAITING TO PAY"], GOLD end
+		return L["here"], L["HERE"], GREEN
+	end
+	if s == "joined" then return L["in your group"], L["NEXT UP"], BLUE end
+	if s == "invited" then return L["invited"], L["INVITED, NOT IN YOUR GROUP YET"], SOFT end
+	return L["asked"], L["ASKED FOR A RIDE"], SOFT
+end
+
+---------------------------------------------------------------------------
+-- Who is on the stage: { key, name, model, guid, bio, slot, from (they step out of the portal), paidAt, goneAt, copper, tip }
+---------------------------------------------------------------------------
+local function find(key) for _, a in ipairs(actors) do if a.key == key and not a.goneAt then return a end end end
+local function enter(e, now)
+	e.key = e.key or W.Key and W.Key(e.name) or e.name
+	e.at, e.guid, e.pose = now, e.model and e.model.guid, POSES[math.random(#POSES)]
+	actors[#actors + 1] = e
+	while #actors > 12 do
+		if actors[1].model and st then actors[1].model:Hide() end
+		table.remove(actors, 1)
+	end
+	return e
+end
+function NS.walkoutArrive(e)
+	if type(e) ~= "table" or type(e.name) ~= "string" then return end
+	local now = GetTime()
+	e.key = e.key or W.Key and W.Key(e.name) or e.name
+	if find(e.key) then return end
+	local a, p = enter(e, now), early[e.key]
+	early[e.key] = nil
+	if p and now - p.at < 600 then a.paid, a.copper, a.tip = now, p.copper, p.tip end -- (paid before they were here)
+end
 function NS.walkoutAdd(e)
 	if type(e) ~= "table" or type(e.name) ~= "string" then return false end
-	e.at, e.guid = GetTime(), e.model and e.model.guid
-	line[#line + 1] = e
-	while #line > MOST do table.remove(line, 1) end
+	local now = GetTime()
+	local key = e.key or W.Key and W.Key(e.name) or e.name
+	local c = customers()[key]
+	if type(c) == "table" and (c.state == "summoning" or c.state == "waiting" or c.state == "joined" or c.state == "invited" or c.state == "queued") then
+		early[key] = { at = now, copper = e.copper, tip = e.tip }
+		return true
+	end
+	if type(c) == "table" and c.state == "arrived" and due(c) > 0 then return true end -- (only part of it: they stay where they are)
+	local a = find(key) or enter(e, now)
+	a.paid, a.copper, a.tip = a.paid or now, e.copper or a.copper, e.tip or a.tip
 	return true
 end
 function NS.walkoutOn() return GetTime() < demoTill end
 function NS.walkoutTry()
 	if NS.toggleTraffic then NS.toggleTraffic(true) end
-	demoTill = GetTime() + LONG + 2
-	local md = NS.trafficModel and NS.trafficModel("player")
-	NS.walkoutAdd({ name = tostring(W.Full and W.Me and W.Full(W.Me()) or UnitName("player") or "?"), model = md, bio = NS.riderBio("player"), test = true, tip = true })
+	local now = GetTime()
+	demoFrom, demoTill = now, now + 16
+	for i = #actors, 1, -1 do if actors[i].test then if actors[i].model then actors[i].model:Hide() end table.remove(actors, i) end end
+	local a = enter({ key = "?test", name = full(W.Me and W.Me() or UnitName("player") or "?"), model = NS.trafficModel and NS.trafficModel("player"), bio = NS.riderBio("player"), test = true, tip = true }, now + 3)
+	a.paid = now + 9
 	NS.say(L["The walkout plays on the tablet's Traffic page."])
 end
 
+---------------------------------------------------------------------------
+-- The stage
+---------------------------------------------------------------------------
 local function build(page)
 	st = CreateFrame("Frame", nil, page)
 	st:Hide()
 	if st.SetClipsChildren then st:SetClipsChildren(true) end
 	st.art = tex("st_arena", "BACKGROUND", 0)
 	st.art:SetAllPoints()
-	st.door = tex("st_glow", "BORDER", 1, true)
+	st.portal = tex("st_vortex", "BORDER", 1, true)
+	st.portal2 = tex("st_vortex2", "BORDER", 2, true)
+	st.door = tex("st_glow", "BORDER", 3, true)
 	st.spots = {}
 	for i = 1, #LAMPS do st.spots[i] = tex("st_beam", "ARTWORK", 1, true) st.spots[i].seed = i * 1.9 end
 	st.flash = {} -- the crowd's phones
 	for i = 1, 14 do st.flash[i] = tex("st_glow", "ARTWORK", 2, true) st.flash[i]:SetSize(16, 16) st.flash[i]:SetAlpha(0) st.flash[i].next = math.random() * 3 st.flash[i].at = -9 end
-	st.pool = tex("st_glow", "ARTWORK", 3, true)
-	st.portal = tex("st_vortex", "ARTWORK", 4, true)
-	st.portal2 = tex("st_vortex2", "ARTWORK", 5, true)
-	st.rim = tex("tb_pad", "ARTWORK", 6, true)
-	st.man = tex("tb_person", "ARTWORK", 7)
-	st.man:SetAlpha(0)
-	-- over the 3D figure: the beam, sparks and words
+	st.rim = tex("tb_pad", "ARTWORK", 3, true)
+	st.men = {}
+	for i = 1, #SLOTS do
+		st.men[i] = { pool = tex("st_glow", "ARTWORK", 4, true), flat = tex("tb_person", "ARTWORK", 7) }
+		st.men[i].pool:SetAlpha(0) st.men[i].flat:SetAlpha(0)
+	end
+	-- over the 3D figures: the burst at the portal, coins and words
 	st.top = CreateFrame("Frame", nil, st)
 	st.top:SetAllPoints()
 	local function over(file, sub) local t = st.top:CreateTexture(nil, "ARTWORK", nil, sub) t:SetTexture(MEDIA .. file) t:SetBlendMode("ADD") t:SetAlpha(0) return t end
-	st.beam, st.burst, st.bits = over("tb_beam", 1), over("st_glow", 2), {}
+	st.burst, st.bits = over("st_glow", 2), {}
 	for i = 1, 16 do st.bits[i] = over("tb_star", 3) st.bits[i].seed = (i * 0.618 + i * i * 0.013) % 1 end
 	st.coins = {} -- (2.56.0) a tip: coins burst out of them
 	for i = 1, 44 do
@@ -5314,212 +5402,320 @@ local function build(page)
 		st.coins[i] = c
 	end
 	st.shine = over("st_glow", 2)
-	st.shine:SetVertexColor(GOLD[1], GOLD[2], GOLD[3])
+	paint(st.shine, GOLD)
+	-- the screens on the wall
+	st.cards, st.seats = {}, {}
+	for i = 1, 6 do
+		local k = { bg = st.top:CreateTexture(nil, "ARTWORK", nil, 4), edge = st.top:CreateTexture(nil, "ARTWORK", nil, 5), name = words("caption", "LEFT"), what = words("caption", "LEFT", "medium") }
+		k.bg:SetColorTexture(0.05, 0.03, 0.12, 0.86)
+		k.bg:SetSize(118, 32)
+		k.edge:SetSize(2, 24)
+		k.edge:SetPoint("LEFT", k.bg, "LEFT", 4, 0)
+		k.name:SetPoint("TOPLEFT", k.bg, "TOPLEFT", 11, -4)
+		k.what:SetPoint("BOTTOMLEFT", k.bg, "BOTTOMLEFT", 11, 4)
+		k.name:SetWidth(104)
+		k.what:SetWidth(104)
+		st.cards[i] = k
+	end
 	st.plate = st.top:CreateTexture(nil, "ARTWORK", nil, 4)
 	st.plate:SetColorTexture(0.05, 0.03, 0.12, 0.82)
 	st.bar = st.top:CreateTexture(nil, "ARTWORK", nil, 5)
 	st.bar:SetSize(3, 38)
 	st.kicker, st.name, st.sub, st.pay = words("caption", "LEFT"), words("title", "LEFT"), words("caption", "RIGHT", "medium"), words("title", "RIGHT")
 	st:SetScript("OnUpdate", function() local ok, why = pcall(st.draw) if not ok and not st.told then st.told = true geterrorhandler()("Wuber HUD walkout: " .. tostring(why)) end end)
-	st:SetScript("OnHide", function() if show and show.model then show.model:Hide() end show = nil end)
+	st:SetScript("OnHide", function() for _, a in ipairs(actors) do if a.model then a.model:Hide() end end end)
 end
 
-local function stop() if show and show.model then show.model:Hide() end show = nil end
+-- the cast moves on: who gets a place on the stage, who leaves it. Returns whether somebody is at the door right now
+local function direct(now)
+	local taken = {}
+	for i = #actors, 1, -1 do
+		local a = actors[i]
+		-- (a model frame is used again for a later rider: never somebody else under this name)
+		if a.model and a.model.guid ~= a.guid then a.model = nil end
+		if a.from then
+			local c = not a.test and customers()[a.key]
+			if not a.paid and not a.goneAt and not a.test then
+				if type(c) == "table" and (c.state == "paid" or c.state == "done") then -- (nothing to pay, or told late)
+					a.over = a.over or now
+					if now - a.over > 1.5 then a.paid = now end
+				elseif type(c) ~= "table" or c.state ~= "arrived" then
+					a.lost = a.lost or now
+					if now - a.lost > 3 then a.goneAt = now end
+				else a.lost = nil end
+				if now - a.from > UNPAID then a.goneAt = a.goneAt or now end
+			end
+			if a.paid and not a.cheer and now - a.paid > STALE then a.goneAt = a.goneAt or now end -- (paid while this page was closed)
+			if a.paid and not a.cheer and not a.goneAt then a.cheer = math.max(a.paid, now, a.from + WALK + 0.2) end
+			if a.cheer and not a.goneAt and now > a.cheer + CHEER then a.goneAt = now end
+			if a.goneAt and now > a.goneAt + OFF then
+				if a.model then a.model:Hide() end
+				table.remove(actors, i)
+			else taken[a.slot] = true end
+		end
+	end
+	for i = 1, #actors do
+		local a = actors[i]
+		if a and not a.from and now >= a.at then
+			local loading = a.model and now - a.at < 1.5 and NS.trafficEmpty and NS.trafficEmpty(a.model)
+			local slot = not taken[1] and 1 or not taken[2] and 2 or not taken[3] and 3 or nil
+			if a.paid and now - a.paid > STALE then
+				if a.model then a.model:Hide() end
+				table.remove(actors, i)
+				break -- (the rest next time round)
+			elseif slot and not loading then
+				if a.model and NS.trafficEmpty and NS.trafficEmpty(a.model) then a.model = nil end -- (nothing loaded in it: the small figure walks)
+				a.slot, a.from, taken[slot] = slot, now, true
+				if a.model then
+					a.model:SetParent(st)
+					a.model:SetFrameLevel(st:GetFrameLevel() + (slot == 1 and 4 or 3))
+					a.model.anim = nil
+				end
+			end
+		end
+	end
+end
+
+-- one rider, where they are right now. Returns where their feet are and how tall they are
+local function play(a, now, w, h)
+	local place, man = SLOTS[a.slot], st.men[a.slot]
+	local t = now - a.from
+	local u = math.max(0, math.min(1, t / WALK))
+	local size = BACK / (BACK + (1 - BACK) * (1 - u)) -- (as somebody walking up to you grows: slowly at first)
+	local near = (size - BACK) / (1 - BACK)
+	local out = a.goneAt and ease((now - a.goneAt) / OFF) or 0
+	local x = w * (0.5 + (place[1] - 0.5) * near)
+	local feet = h * (DOOR + (MARK + place[3] - DOOR) * near) - h * 0.10 * out
+	local tall = h * 0.64 * size * (1 + (place[2] - 1) * near) * (1 + 0.3 * out)
+	local seen = math.min(ease(t / 0.5), 1 - ease((out - 0.35) / 0.65))
+	if a.model then
+		local md = a.model
+		local function anim(n) if md.anim ~= n then md.anim = n pcall(md.SetAnimation, md, n) end end
+		md:ClearAllPoints()
+		md:SetSize(tall * 0.78, tall)
+		md:SetPoint("BOTTOM", st, "BOTTOMLEFT", x, feet - tall * 0.06)
+		md:SetAlpha(seen)
+		if not md:IsShown() then md:Show() end
+		pcall(md.SetFacing, md, 0)
+		anim((u < 1 or a.goneAt) and 4 or a.cheer and now >= a.cheer and a.pose or 0)
+	else
+		local c = a.bio and a.bio.colour or GOLD
+		man.flat:ClearAllPoints()
+		man.flat:SetSize(tall * 0.62, tall * 0.8)
+		man.flat:SetPoint("BOTTOM", st, "BOTTOMLEFT", x, feet + ((u < 1 or a.goneAt) and math.abs(math.sin(t * 7)) * 4 * size or 0))
+		paint(man.flat, c)
+	end
+	man.flat:SetAlpha(a.model and 0 or seen)
+	man.pool:ClearAllPoints()
+	man.pool:SetPoint("CENTER", st, "BOTTOMLEFT", x, feet)
+	man.pool:SetSize(w * 0.3 * size + 20, h * 0.14 * size + 8)
+	man.pool:SetAlpha(0.25 * seen)
+	return x, feet, tall
+end
+
+local function drawCoins(a, x, feet, tall, now, w, h)
+	local t = a and now - a.cheer
+	if a and st.coinsOf ~= a then
+		st.coinsOf = a
+		for i, c in ipairs(st.coins) do -- two bursts: a big one as they strike the pose, then another
+			c.go = (i <= 28 and 0.1 or 0.85) + math.random() * 0.12
+			c.vx, c.vy, c.floor = (math.random() * 2 - 1) * 0.5, 0.75 + math.random() * 0.75, 0.25 + math.random() * 0.13
+			c.spin, c.size = 7 + math.random() * 9, 12 + math.random() * 8
+		end
+	end
+	if a then st.cx, st.chest = x / w, (feet + tall * 0.42) / h end
+	local G = 2.7
+	for _, c in ipairs(st.coins) do -- thrown up and out from their chest, falling, one bounce on the ramp, then gone
+		local age = t and t - c.go or -1
+		if age >= 0 and age < 2.4 then
+			local fall = (c.vy + math.sqrt(c.vy * c.vy + 2 * G * math.max(0, st.chest - c.floor))) / G -- s until it lands
+			local up, y = c.vy * 0.38, nil
+			local bounce = 2 * up / G
+			if age < fall then y = st.chest + c.vy * age - G * age * age / 2
+			elseif age < fall + bounce then local k = age - fall y = c.floor + up * k - G * k * k / 2
+			else y = c.floor end
+			local flying = math.min(age, fall) + math.max(0, math.min(age - fall, bounce)) * 0.4
+			c:ClearAllPoints()
+			c:SetPoint("CENTER", st.top, "BOTTOMLEFT", w * (st.cx + c.vx * flying), h * y)
+			c:SetSize(c.size * math.max(0.18, math.abs(math.cos(math.min(age, fall + bounce) * c.spin))), c.size) -- (turning in the air)
+			c:SetAlpha(math.min(1, (2.4 - age) / 0.5))
+		else c:SetAlpha(0) end
+	end
+	local pop = t and math.max(0, 1 - math.abs(t - 0.2) / 0.3, 0.7 - math.abs(t - 0.95) / 0.3) or 0
+	st.shine:SetAlpha(pop * 0.7)
+	if pop > 0 then
+		st.shine:ClearAllPoints()
+		st.shine:SetPoint("CENTER", st.top, "BOTTOMLEFT", x, h * st.chest)
+		st.shine:SetSize(w * (0.15 + 0.35 * pop), w * (0.15 + 0.35 * pop))
+	end
+end
+
+-- The screen along the bottom: who pays now, who just landed, who is being summoned, who is here, who comes next
+local function news(riders, now)
+	local paying, fresh, here
+	for _, a in ipairs(actors) do
+		if a.from then
+			if a.cheer and now >= a.cheer then if not paying or a.cheer > paying.cheer then paying = a end
+			elseif now - a.from < FRESH then if not fresh or a.from > fresh.from then fresh = a end
+			elseif not a.goneAt then here = here or a end
+		end
+	end
+	local a = paying or fresh
+	local first = riders[1]
+	if not a and here and not (first and first.rank > RANK.arrived) then a = here end
+	if a then
+		local c = customers()[a.key]
+		local owes = not a.cheer and type(c) == "table" and due(c) or 0
+		return { name = a.name, colour = a.bio and a.bio.colour or VIOLET, sub = a.bio and a.bio.words,
+			kicker = a.test and L["REHEARSAL"] or paying and (a.tip and L["PAID, WITH A TIP"] or (tonumber(a.copper) or 0) > 0 and L["PAID"] or L["ENJOY THE CITY"]) or fresh and L["JUST ARRIVED"] or L["HERE, WAITING TO PAY"],
+			kc = a.tip and paying and GOLD or paying and GREEN or fresh and WHITE or GOLD,
+			pay = paying and (tonumber(a.copper) or 0) > 0 and "+" .. NS.coins(a.copper) or owes > 0 and (L["owes %s"]):format(NS.coins(owes)) or "" }
+	end
+	if demoTill > now and demoFrom and now < demoFrom + 3 then return { name = L["Your rider"], colour = VIOLET, kicker = L["SUMMONING NOW"], kc = VIOLET, heat = 1 } end
+	if first then
+		local _, long, c = say(first, now)
+		return { name = full(first.name), colour = c, kicker = long, kc = c, pay = first.state == "waiting" and first.at and since(now - first.at) or "" }
+	end
+	return { name = L["Waiting for the next rider"], colour = VIOLET, kicker = L["THE RAMP IS CLEAR"], kc = SOFT }
+end
 
 local function draw()
 	local now, w, h = GetTime(), st:GetWidth() or 0, st:GetHeight() or 0
 	if w < 80 or h < 80 then return end
-	if show and now - show.from > LONG then stop() end
-	while not show and line[1] do
-		local e = line[1]
-		if e.model and now - e.at < 1.5 and NS.trafficEmpty and NS.trafficEmpty(e.model) then break end -- (their character is still loading)
-		table.remove(line, 1)
-		if now - e.at <= STALE then
-			if e.model and NS.trafficEmpty and NS.trafficEmpty(e.model) then e.model = nil end -- (nothing loaded in it: the small figure walks)
-			e.from, e.pose = now, POSES[math.random(#POSES)]
-			for i, c in ipairs(st.coins) do -- two bursts: a big one as they strike the pose, then another
-				c.go = POSE + (i <= 28 and 0.1 or 0.85) + math.random() * 0.12
-				c.vx, c.vy, c.floor = (math.random() * 2 - 1) * 0.5, 0.75 + math.random() * 0.75, 0.25 + math.random() * 0.13
-				c.spin, c.size = 7 + math.random() * 9, 12 + math.random() * 8
-			end
-			show = e
-			if e.model then
-				e.model:SetParent(st)
-				e.model:SetFrameLevel(st:GetFrameLevel() + 3)
-				e.model.anim = nil
-				e.model:Show()
-			end
+	direct(now)
+	local riders = NS.riders()
+	st.top:SetFrameLevel(st:GetFrameLevel() + 8)
+	-- who is on the stage
+	for _, m in ipairs(st.men) do m.flat:SetAlpha(0) m.pool:SetAlpha(0) end
+	local landed, star, sx, sy, tall, live = 0, nil, nil, nil, nil, 0
+	for _, a in ipairs(actors) do
+		if a.from then
+			local x, y, s = play(a, now, w, h)
+			live = 1
+			landed = math.max(landed, 1 - math.abs(now - a.from - 0.25) / 0.6)
+			if a.cheer and now >= a.cheer and (not star or a.cheer > star.cheer) then star, sx, sy, tall = a, x, y, s end
+			if not star then sx, sy = sx or x, sy or y end
 		end
 	end
-	-- (a model frame is used again for a later rider: never somebody else under this name)
-	if show and show.model and show.model.guid ~= show.guid then show.model = nil end
-	st.top:SetFrameLevel(st:GetFrameLevel() + 8)
-	local t = show and now - show.from or nil
-	local live = t and math.min(ease(t / 0.8), ease((LONG - t) / 1)) or 0 -- how much of a show it is right now
-	local gate = t and math.max(0, 1 - math.abs(t - GATE - 0.35) / 0.75) or 0 -- the moment the portal takes them
-	st.art:SetVertexColor(0.62 + 0.38 * live, 0.62 + 0.38 * live, 0.62 + 0.38 * live)
-	-- the door
-	local doorway = t and t < POSE and live * (0.75 + 0.25 * math.sin(now * 7)) or 0.18 + 0.06 * math.sin(now * 1.3)
+	st.live = (st.live or 0) + (live - (st.live or 0)) * 0.08 -- (the lights come up and go down)
+	live = st.live
+	local tip = star and star.tip and star or nil
+	drawCoins(tip, sx, sy, tall, now, w, h)
+	local top = news(riders, now)
+	-- the tunnel is the portal: the closer somebody is to coming through, the brighter it is
+	local first = riders[1]
+	local heat = top.heat or first and (first.state == "summoning" and 1 or first.state == "waiting" and 0.6 + 0.2 * math.sin(now * 4)) or 0
+	for _, r in ipairs(riders) do if r.state == "waiting" then heat = math.max(heat, 0.6 + 0.2 * math.sin(now * 4)) end end
+	st.heat = (st.heat or 0) + (math.max(heat, landed) - (st.heat or 0)) * 0.12
+	heat = st.heat
+	st.spin = (st.spin or 0) + math.min(0.1, now - (st.last or now)) * (0.5 + 3 * heat)
+	st.last = now
+	for i, p in ipairs({ st.portal, st.portal2 }) do
+		p:ClearAllPoints()
+		p:SetPoint("CENTER", st, "BOTTOMLEFT", w * 0.5, h * 0.625)
+		p:SetSize(w * 0.235, h * 0.55)
+		turn(p, st.spin * (i == 1 and 1 or -1.6))
+		p:SetAlpha(math.min(1, 0.12 + 0.95 * heat))
+	end
+	local glow = 0.6 + 0.4 * live
+	st.art:SetVertexColor(glow, glow, glow)
 	st.door:ClearAllPoints()
 	st.door:SetPoint("CENTER", st, "BOTTOMLEFT", w * 0.5, h * 0.60)
-	st.door:SetSize(w * 0.34, h * 0.62)
-	st.door:SetVertexColor(VIOLET[1], VIOLET[2], VIOLET[3])
-	st.door:SetAlpha(doorway)
-	-- where they are
-	local u = t and math.max(0, math.min(1, (t - WALK) / (POSE - WALK))) or 1
-	local size = BACK / (BACK + (1 - BACK) * (1 - u)) -- (as somebody walking up to you grows: slowly at first)
-	local feet = h * (DOOR + (MARK - DOOR) * (size - BACK) / (1 - BACK))
-	-- the spotlights: sweeping, then on them
+	st.door:SetSize(w * (0.26 + 0.12 * heat), h * (0.55 + 0.15 * heat))
+	paint(st.door, VIOLET)
+	st.door:SetAlpha(0.14 + 0.05 * math.sin(now * 1.3) + 0.5 * heat)
+	st.burst:ClearAllPoints()
+	st.burst:SetPoint("CENTER", st.top, "BOTTOMLEFT", w * 0.5, h * 0.6)
+	st.burst:SetSize(w * (0.2 + 0.5 * landed), h * (0.3 + 0.6 * landed))
+	st.burst:SetAlpha(landed * landed * 0.6)
+	for i, b in ipairs(st.bits) do -- sparks out of the portal as somebody lands
+		if landed > 0 then
+			b:ClearAllPoints()
+			b:SetPoint("CENTER", st.top, "BOTTOMLEFT", w * (0.5 + (b.seed - 0.5) * (0.65 - 0.5 * landed)), h * (0.5 + (i * 7 % 5) * 0.08))
+			paint(b, i % 2 == 0 and VIOLET or WHITE)
+			b:SetSize(9, 9)
+			b:SetAlpha(landed)
+		else b:SetAlpha(0) end
+	end
+	-- the spotlights: sweeping, and on whoever is the news
 	for i, s in ipairs(st.spots) do
 		local lx, ly = w * LAMPS[i], h * (1 - LAMP_Y)
 		local tx, ty = w * (0.5 + 0.34 * math.sin(now * 0.45 + s.seed)), -h * 0.06
-		if t then
-			local on = ease((t - 0.3 - i * 0.12) / 0.9)
-			tx, ty = tx + (w * 0.5 - tx) * on, ty + (feet - ty) * on
-			if t > GATE + 1 then tx, ty = w * (0.5 + 0.4 * math.sin(now * 2.2 + s.seed)), -h * 0.06 end
-		end
+		if sx then tx, ty = tx + (sx - tx) * live, ty + (sy - ty) * live end
 		local dx, dy = tx - lx, ly - ty
 		s:ClearAllPoints()
 		s:SetSize(w * 0.17, math.max(10, dy + h * 0.04))
 		s:SetPoint("TOP", st, "BOTTOMLEFT", lx, ly)
 		if s.SetVertexOffset then s:SetVertexOffset(2, dx, 0) s:SetVertexOffset(4, dx, 0) end -- (the lower corners pushed aside: it leans, and stays a clean cone)
-		local c = show and show.tip and GOLD or i % 2 == 0 and { 0.78, 0.62, 1 } or { 0.9, 0.85, 1 }
-		s:SetVertexColor(c[1], c[2], c[3])
-		s:SetAlpha(0.13 + 0.42 * live)
+		paint(s, tip and GOLD or i % 2 == 0 and { 0.78, 0.62, 1 } or { 0.9, 0.85, 1 })
+		s:SetAlpha(0.13 + (star and 0.42 or 0.2) * live)
 	end
-	for i, p in ipairs(st.flash) do
+	for _, p in ipairs(st.flash) do
 		if now > p.next then
-			p.at, p.next = now, now + (show and 0.25 + math.random() * 0.9 or 3 + math.random() * 8)
+			p.at, p.next = now, now + (star and 0.25 + math.random() * 0.9 or live > 0.5 and 1 + math.random() * 4 or 3 + math.random() * 8)
 			local side, y = math.random() < 0.5 and -1 or 1, math.random()
 			p:ClearAllPoints()
 			p:SetPoint("CENTER", st, "BOTTOMLEFT", w * (0.5 + side * (0.17 + 0.19 * y + math.random() * (0.27 - 0.13 * y))), h * (0.38 - 0.16 * y))
 		end
 		p:SetAlpha(math.max(0, 1 - (now - p.at) / 0.22) * 0.85)
 	end
-	-- the portal at the end of the ramp
-	local heat = math.max(t and 0.45 + 0.4 * live + gate or 0, st.waiting and 0.5 or 0.3)
-	for i, p in ipairs({ st.portal, st.portal2 }) do
-		p:ClearAllPoints()
-		p:SetPoint("CENTER", st, "BOTTOMLEFT", w * 0.5, h * MARK)
-		p:SetSize(w * (0.60 + 0.12 * gate), h * (0.25 + 0.05 * gate))
-		turn(p, now * (i == 1 and 0.9 or -1.5) * (1 + live))
-		p:SetAlpha(math.min(1, heat * (i == 1 and 1 or 0.8)))
-	end
 	st.rim:ClearAllPoints()
 	st.rim:SetPoint("CENTER", st, "BOTTOMLEFT", w * 0.5, h * MARK)
 	st.rim:SetSize(w * 0.36, h * 0.145)
-	st.rim:SetVertexColor(VIOLET[1], VIOLET[2], VIOLET[3])
-	st.rim:SetAlpha(0.35 + 0.35 * live)
-	st.pool:ClearAllPoints()
-	st.pool:SetPoint("CENTER", st, "BOTTOMLEFT", w * 0.5, feet)
-	st.pool:SetSize(w * 0.34 * size + 20, h * 0.16 * size + 8)
-	st.pool:SetAlpha(t and t < GATE + 0.6 and 0.28 * live or 0)
-	-- the rider
-	local gone = t and ease((t - GATE) / 0.7) or 1
-	local tall = h * 0.66 * size
-	if t and show.model then
-		local md = show.model
-		local function anim(n) if md.anim ~= n then md.anim = n pcall(md.SetAnimation, md, n) end end
-		md:ClearAllPoints()
-		md:SetSize(tall * 0.78 * (1 - 0.7 * gone), tall * (1 + 0.5 * gone))
-		md:SetPoint("BOTTOM", st, "BOTTOMLEFT", w * 0.5 + math.sin(t * 5) * 2 * size * (u < 1 and 1 or 0), feet - tall * 0.06 + h * 0.2 * gone)
-		md:SetAlpha(math.min(ease((t - WALK + 0.35) / 0.6), 1 - gone))
-		if t < POSE then anim(4) pcall(md.SetFacing, md, 0) elseif t < GATE then anim(show.pose) pcall(md.SetFacing, md, 0) else anim(37) pcall(md.SetFacing, md, (t - GATE) * 14) end
+	paint(st.rim, tip and GOLD or VIOLET)
+	st.rim:SetAlpha(0.3 + 0.4 * live)
+	-- the screens on the wall: everyone on the way, once there's more than one to keep apart
+	local many, seats, on = #riders >= 2, st.seats, {}
+	for _, r in ipairs(many and riders or {}) do on[r.key] = r end
+	for key in pairs(seats) do if not on[key] then seats[key] = nil end end
+	for _, r in ipairs(many and riders or {}) do -- (each keeps its screen while it's on the way)
+		if not seats[r.key] then
+			local full_ = {}
+			for _, i in pairs(seats) do full_[i] = true end
+			for i = 1, #st.cards do if not full_[i] then seats[r.key] = i break end end
+		end
 	end
-	local flat = t and not show.model
-	st.man:SetAlpha(flat and math.min(ease((t - WALK + 0.35) / 0.6), 1 - gone) or 0)
-	if flat then
-		local c = show.bio and show.bio.colour or GOLD
-		st.man:ClearAllPoints()
-		st.man:SetSize(tall * 0.62, tall * 0.8 * (1 + 0.5 * gone))
-		st.man:SetPoint("BOTTOM", st, "BOTTOMLEFT", w * 0.5, feet + (u < 1 and math.abs(math.sin(t * 7)) * 4 * size or 0))
-		st.man:SetVertexColor(c[1], c[2], c[3])
+	local sits = {}
+	for key, i in pairs(seats) do sits[i] = on[key] end
+	for i, k in ipairs(st.cards) do
+		local r = sits[i]
+		for _, p in pairs(k) do p:SetAlpha(r and 1 or 0) end
+		if r then
+			local row = math.floor((i - 1) / 2)
+			k.bg:ClearAllPoints()
+			if i % 2 == 1 then k.bg:SetPoint("TOPLEFT", st.top, "TOPLEFT", 6, -h * 0.14 - row * 35)
+			else k.bg:SetPoint("TOPRIGHT", st.top, "TOPRIGHT", -6, -h * 0.14 - row * 35) end
+			local short, _, c = say(r, now)
+			write(k.name, tostring(W.Short and W.Short(r.name) or r.name), WHITE)
+			write(k.what, short, c)
+			k.edge:SetColorTexture(c[1], c[2], c[3], 1)
+		end
 	end
-	st.beam:ClearAllPoints()
-	st.beam:SetPoint("BOTTOM", st.top, "BOTTOMLEFT", w * 0.5, h * MARK)
-	st.beam:SetSize(w * (0.08 + 0.10 * gate), h * 0.72)
-	st.beam:SetVertexColor(0.8, 0.65, 1)
-	st.beam:SetAlpha(gate * 0.75)
-	st.burst:ClearAllPoints()
-	st.burst:SetPoint("CENTER", st.top, "BOTTOMLEFT", w * 0.5, h * (MARK + 0.12))
-	st.burst:SetSize(w * (0.3 + 0.9 * gate), h * (0.4 + 0.9 * gate))
-	st.burst:SetAlpha(gate * gate * 0.5)
-	for i, b in ipairs(st.bits) do -- sparks up from the portal
-		local life = t and t > GATE and (t - GATE) / (LONG - GATE) or nil
-		if life then
-			b:ClearAllPoints()
-			b:SetPoint("CENTER", st.top, "BOTTOMLEFT", w * (0.5 + (b.seed - 0.5) * (0.3 + 0.8 * life)), h * (MARK + (0.22 + (i * 7 % 5) * 0.11) * math.sin(life * math.pi * 0.8)))
-			local c = i % 2 == 0 and VIOLET or WHITE
-			b:SetVertexColor(c[1], c[2], c[3])
-			b:SetSize(9, 9)
-			b:SetAlpha(1 - life)
-		else b:SetAlpha(0) end
-	end
-	-- the coins: thrown up and out from their chest, falling, one bounce on the ramp, then gone
-	local chest, G = h * MARK + h * 0.66 * 0.42, 2.7
-	for _, c in ipairs(st.coins) do
-		local age = t and show.tip and t - c.go or -1
-		if age >= 0 and age < 2.4 then
-			local fall = (c.vy + math.sqrt(c.vy * c.vy + 2 * G * math.max(0, chest / h - c.floor))) / G -- s until it lands
-			local up, y = c.vy * 0.38, nil
-			local bounce = 2 * up / G
-			if age < fall then y = chest / h + c.vy * age - G * age * age / 2
-			elseif age < fall + bounce then local k = age - fall y = c.floor + up * k - G * k * k / 2
-			else y = c.floor end
-			local flying = math.min(age, fall) + math.max(0, math.min(age - fall, bounce)) * 0.4
-			c:ClearAllPoints()
-			c:SetPoint("CENTER", st.top, "BOTTOMLEFT", w * (0.5 + c.vx * flying), h * y)
-			c:SetSize(c.size * math.max(0.18, math.abs(math.cos(math.min(age, fall + bounce) * c.spin))), c.size) -- (turning in the air)
-			c:SetAlpha(math.min(1, (2.4 - age) / 0.5))
-		else c:SetAlpha(0) end
-	end
-	local pop = t and show.tip and math.max(0, 1 - math.abs(t - POSE - 0.2) / 0.3, 0.7 - math.abs(t - POSE - 0.95) / 0.3) or 0
-	st.shine:ClearAllPoints()
-	st.shine:SetPoint("CENTER", st.top, "BOTTOMLEFT", w * 0.5, chest)
-	st.shine:SetSize(w * (0.15 + 0.35 * pop), w * (0.15 + 0.35 * pop))
-	st.shine:SetAlpha(pop * 0.7)
-	-- the screen along the bottom: who's on the ramp, or who's next
-	local slide = t and math.min(ease((t - 0.4) / 0.5), ease((LONG - 0.1 - t) / 0.4)) or 1
-	local c = t and show.bio and show.bio.colour or VIOLET
+	-- the screen along the bottom
+	local c = top.colour
 	st.plate:ClearAllPoints()
 	st.plate:SetPoint("BOTTOMLEFT", 0, 0)
 	st.plate:SetSize(w, 50)
 	st.bar:ClearAllPoints()
 	st.bar:SetPoint("LEFT", st.plate, "LEFT", 8, 0)
 	st.bar:SetColorTexture(c[1], c[2], c[3], 1)
-	for _, fs in ipairs({ st.kicker, st.name, st.sub, st.pay }) do fs:ClearAllPoints() fs:SetAlpha(slide) end
-	local off = 18 - (1 - slide) * 40
-	st.kicker:SetPoint("TOPLEFT", st.plate, "TOPLEFT", off, -5)
-	st.name:SetPoint("BOTTOMLEFT", st.plate, "BOTTOMLEFT", off, 5)
-	st.sub:SetPoint("TOPRIGHT", st.plate, "TOPRIGHT", -12, -6)
-	st.pay:SetPoint("BOTTOMRIGHT", st.plate, "BOTTOMRIGHT", -12, 6)
-	st.kicker:SetText(t and (show.test and L["REHEARSAL"] or show.tip and L["PAID, WITH A TIP"] or L["NOW DEPARTING"]) or st.waiting and L["UP NEXT"] or L["THE RAMP IS CLEAR"])
-	local k = t and show.tip and GOLD or SOFT
-	st.kicker:SetTextColor(k[1], k[2], k[3])
-	st.name:SetText(t and show.name or st.waiting or L["Waiting for the next rider"])
-	st.sub:SetText(t and show.bio and show.bio.words or "")
-	st.sub:SetTextColor(c[1], c[2], c[3])
-	st.pay:SetText(t and t > GATE and show.copper and "+" .. NS.coins(show.copper) or "")
-	st.pay:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+	for _, fs in ipairs({ st.kicker, st.name, st.sub, st.pay }) do fs:ClearAllPoints() end
+	st.kicker:SetPoint("TOPLEFT", st.plate, "TOPLEFT", 18, -5)
+	st.name:SetPoint("BOTTOMLEFT", st.plate, "BOTTOMLEFT", 18, 5)
+	st.sub:SetPoint("TOPRIGHT", st.plate, "TOPRIGHT", -12, -5)
+	st.pay:SetPoint("BOTTOMRIGHT", st.plate, "BOTTOMRIGHT", -12, 5)
+	write(st.kicker, top.kicker, top.kc)
+	st.name:SetText(top.name)
+	write(st.sub, top.sub or "", c)
+	write(st.pay, top.pay or "", GOLD)
 end
 
--- who comes out next: the one furthest along
-local STAGES = { summoning = 6, waiting = 5, joined = 4, invited = 3, queued = 2, arrived = 7 }
-local function upNext()
-	local best, most = nil, 0
-	for _, c in pairs(type(W.Drive) == "table" and type(W.Drive.customers) == "table" and W.Drive.customers or {}) do
-		local n = type(c) == "table" and not c.crewRide and STAGES[c.state] or 0
-		if n > most and type(c.name) == "string" then best, most = c, n end
-	end
-	return best and tostring(W.Full and W.Full(best.name) or best.name) or nil
-end
 function NS.walkoutLay(page, top, height)
 	if not st then build(page) st.draw = draw end
 	local wide = (page:GetWidth() or 420) - 20
 	st:ClearAllPoints()
 	st:SetPoint("TOPLEFT", page, "TOPLEFT", 10, -top)
 	st:SetSize(wide, math.max(90, math.min(height, wide * 0.72)))
-	st.waiting = upNext()
 	st:Show()
 end
 function NS.walkoutHide() if st then st:Hide() end end
@@ -5718,7 +5914,7 @@ end
 local pool, poolAt, preload = {}, 0, {}
 local function loadModel(unit)
 	if not unit or not (UnitExists and UnitExists(unit)) then return nil end
-	poolAt = poolAt % 3 + 1
+	poolAt = poolAt % 6 + 1
 	local md = pool[poolAt]
 	if not md then
 		local ok, m = pcall(CreateFrame, "PlayerModel", nil, hud)
@@ -5738,13 +5934,21 @@ local function loadModel(unit)
 	return md
 end
 NS.trafficModel = loadModel
+-- (2.58.0) my rides paid in the last `secs`
+function NS.mineIn(secs)
+	local n = 0
+	for _, e in ipairs(recent) do if e.mine and time() - e.t < secs then n = n + 1 end end
+	return n
+end
 W.Listen("DRIVE_STATE", function(c)
 	if type(c) ~= "table" or c.crewRide or c.state ~= "arrived" or type(c.name) ~= "string" or not W.Key then return end
 	local DRv = W.Drive
 	local u = type(DRv) == "table" and type(DRv.units) == "table" and c.key and DRv.units[c.key] or nil
 	if type(u) ~= "string" then u = unitOf(c.name) end
 	local md = loadModel(u)
-	if md then preload[W.Key(c.name)] = { m = md, at = GetTime(), bio = NS.riderBio(u) } end
+	local bio = NS.riderBio(u)
+	if md then preload[W.Key(c.name)] = { m = md, at = GetTime(), bio = bio } end
+	if NS.crewLead() or WuberHudDB.stage then NS.walkoutArrive({ name = tostring(W.Full and W.Full(c.name) or c.name), key = W.Key(c.name), model = md, bio = bio }) end -- (2.58.0)
 end)
 W.Listen("DRIVE_PAID", function(rider, copper, tipped, _, mine)
 	if not NS.ours(mine) or (tonumber(copper) or 0) <= 0 then return end
@@ -6061,7 +6265,7 @@ local function build()
 		self.label:SetTextColor(1, 1, 1)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		GameTooltip:AddLine(WuberHudDB.stage and L["Live traffic"] or L["The walkout"], 1, 1, 1)
-		GameTooltip:AddLine(WuberHudDB.stage and L["The busiest places, side by side, with their summons as they land."] or L["Your riders walk down the ramp and into the portal as they pay, with coins for a tip."], 0.8, 0.8, 0.8, true)
+		GameTooltip:AddLine(WuberHudDB.stage and L["The busiest places, side by side, with their summons as they land."] or L["Your riders as they go: who is next, who is being summoned, who steps out of the portal and who has paid, with coins for a tip."], 0.8, 0.8, 0.8, true)
 		GameTooltip:Show()
 	end)
 	sw:SetScript("OnLeave", function(self) self.label:SetTextColor(0.72, 0.58, 1) GameTooltip:Hide() end)
@@ -6157,7 +6361,7 @@ local function build()
 			keep()
 			local inTen, hour, now5, total5, totalRest = 0, {}, {}, 0, 0
 			for _, e in ipairs(recent) do
-				local age = led and not e.mine and 1e9 or time() - e.t
+				local age = (led or WuberHudDB.stage) and not e.mine and 1e9 or time() - e.t
 				if age < 600 then inTen = inTen + 1 end
 				if age < WINDOW then now5[e.place], total5 = (now5[e.place] or 0) + 1, total5 + 1
 				elseif age < 3600 then hour[e.place], totalRest = (hour[e.place] or 0) + 1, totalRest + 1 end
@@ -6174,7 +6378,10 @@ local function build()
 			f.switch:SetWidth((f.switch.label:GetStringWidth() or 90) + 8)
 			f.switch:ClearAllPoints()
 			f.switch:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -listTop + 5)
-			if solo and not led then head:SetText(L["The walkout"]) end
+			if solo and not led then
+				head:SetText(L["The walkout"])
+				if WuberHudDB.stage then f.totals:SetText((L["%d in line · you landed %d in 10 min"]):format(NS.lineNow(), inTen)) end -- (2.58.0: your own)
+			end
 			if solo and f.npTip then f.npTip:Hide() end -- (nameplates only play the other places' riders)
 			if solo then
 				data = {} -- (no rows: the stage has the room)
@@ -9388,6 +9595,7 @@ local bezel, layingOut = nil, false
 local orig = {} -- the toggles as they are outside the tablet
 local notes = {} -- the status bar's notifications, oldest first: { kind, icon, colour, n, at, till }
 
+function NS.bezelFrame() return bezel end
 function NS.tabletOn() return WuberHudDB.tablet == true and NS.look() == "dash" and hud ~= nil end
 
 local function frames()
@@ -9664,6 +9872,8 @@ local function drawAction(clock)
 	if not a then return end
 	local ok, kind, title = pcall(actionNow)
 	if not ok then kind = "idle" end
+	local tap = (kind == "idle" or kind == "wait") and NS.tapSay and NS.tapSay() -- (2.58.0: nothing else to click, and mana to make)
+	if tap then kind, title = "tap", tap end
 	a.kind = kind
 	local C = NS.colours
 	if kind == "go" or kind == "alert" then
@@ -9684,6 +9894,14 @@ local function drawAction(clock)
 		a.what:SetText(title or "")
 		a.what:SetTextColor(1, 1, 1)
 		a.pill:SetColor(col, 0.08)
+	elseif kind == "tap" then
+		a.led:SetVertexColor(0.45, 0.65, 1, 1)
+		a.glow:SetVertexColor(0.35, 0.55, 1, 0.3 + 0.2 * math.sin(clock * 4))
+		a.head:SetText(L["LOW ON MANA"])
+		a.head:SetTextColor(0.5, 0.7, 1)
+		a.what:SetText(title)
+		a.what:SetTextColor(1, 1, 1)
+		a.pill:SetColor({ 0.35, 0.55, 1 }, 0.1)
 	elseif kind == "wait" then
 		a.led:SetVertexColor(C.a[1], C.a[2], C.a[3], 1)
 		a.glow:SetVertexColor(C.a[1], C.a[2], C.a[3], 0.25)
@@ -10192,6 +10410,287 @@ ev:SetScript("OnEvent", function()
 	end)
 end)
 end)()
+
+---------------------------------------------------------------------------
+-- (2.58.0) Health, mana and Life Tap, under the tablet: Focus hides the game's own bars, and a summoner runs dry after a few rides.
+--   Seen in Focus, and outside it while a Life Tap is due. The button is the game's own secure kind: one click of yours is one Life Tap.
+--   It asks for one when the riders on the way, and those of the next two minutes at your pace, need more mana than you have; never while
+--   you cast or channel (it would break the summon). It can't be clicked when it would leave you under KEEP of your health
+--   (WuberHudDB.tapKeep, /wuhud tap 40), nor when the game keeps your health from add-ons. /wuhud tap off: no advice, no button.
+--   What a summon costs and what a tap takes and gives are read from the game's own spell texts, and a tap seen to take more counts.
+--   The button hangs on the screen itself and only follows the tablet: hung on the tablet, it would lock all of it in combat.
+---------------------------------------------------------------------------
+;(function()
+local RITUAL, TAP = 698, 1454 -- Ritual of Summoning; Life Tap (rank 1: only for its name)
+local KEEP, AHEAD, MOST = 0.35, 120, 5 -- the part of your health a tap leaves; s looked ahead; summons' worth of mana at the most
+local WIDE, TALL = 420, 38
+local RED, AMBER, BLUE, GREY, WHITE = { 1, 0.35, 0.3 }, { 1, 0.75, 0.3 }, { 0.35, 0.6, 1 }, { 0.6, 0.57, 0.7 }, { 1, 1, 1 }
+local strip, btn, seen, now = nil, nil, nil, {}
+local function fighting() return type(InCombatLockdown) == "function" and InCombatLockdown() and true or false end
+local function drive(name, ...)
+	local d = type(W.Drive) == "table" and W.Drive[name]
+	if type(d) ~= "function" then return nil end
+	local ok, v = pcall(d, ...)
+	return ok and v or nil
+end
+local function spell(name, ...)
+	local fn = type(C_Spell) == "table" and C_Spell[name]
+	if type(fn) ~= "function" then return nil end
+	local ok, a, b = pcall(fn, ...)
+	if ok then return W.Plain(a), W.Plain(b) end
+end
+local function unit(fn, ...)
+	if type(fn) ~= "function" then return nil end
+	local ok, v = pcall(fn, "player", ...)
+	return ok and W.Num(v) or nil
+end
+
+-- The Life Tap I know: its name, and the health it takes and the mana it gives
+local function tapSpell()
+	local name = W.Str(spell("GetSpellName", TAP))
+	local info = name and spell("GetSpellInfo", name) -- (by name the game only answers for a spell you know, with your highest rank)
+	local id = type(info) == "table" and W.Num(info.spellID)
+	if not id then return nil end
+	local out, said = { name = name, id = id }, W.Str(spell("GetSpellDescription", id))
+	if said then
+		said = said:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("(%d)[,.](%d%d%d)", "%1%2")
+		local a, b = said:match("(%d+)%D+(%d+)")
+		a, b = tonumber(a or said:match("%d+")), tonumber(b)
+		if a and a >= 5 then out.takes, out.gives = a, b and b >= a * 0.8 and b <= a * 2 and b or a end
+	end
+	if seen and seen.id == id then out.takes, out.gives = math.max(out.takes or 0, seen.takes), out.gives or seen.gives end
+	return out
+end
+local function summonCost()
+	local list = spell("GetSpellPowerCost", RITUAL)
+	for _, c in ipairs(type(list) == "table" and list or {}) do
+		if type(c) == "table" and W.Num(c.type) == 0 and (W.Num(c.cost) or 0) > 0 then return W.Num(c.cost) end
+	end
+end
+
+-- How much mana to have: { want = summons' worth, due = "now" (not enough for one) or "soon", taps, why }. Plain numbers in, so it can be tested.
+--   o: { hp, hpMax, mana, manaMax, cost, takes, gives, line = riders still to be summoned, pace = rides in the last 10 minutes, keep, dry }
+function NS.tapPlan(o)
+	local out = { want = math.max(1, math.min(MOST, (o.line or 0) + math.floor((o.pace or 0) * AHEAD / 600 + 0.5))) }
+	out.left = o.cost and o.mana and math.floor(o.mana / o.cost) or nil
+	out.safe = o.hp ~= nil and o.hpMax ~= nil and o.takes ~= nil and o.hp - o.takes >= o.hpMax * (o.keep or KEEP)
+	local room = o.mana and o.manaMax and o.manaMax - o.mana or 0
+	if o.mana and o.cost then
+		local goal = math.min(o.cost * out.want, o.manaMax or o.mana)
+		if o.mana < o.cost then out.due = "now" elseif o.mana < goal and room >= (o.gives or 0) then out.due = "soon" end
+		if out.due and o.gives and o.gives > 0 then out.taps = math.max(1, math.ceil((goal - o.mana) / o.gives)) end
+	elseif o.dry then out.due = "now" end
+	if out.due and out.taps and o.hp and o.hpMax and o.takes and out.safe then
+		out.taps = math.min(out.taps, math.floor((o.hp - o.hpMax * (o.keep or KEEP)) / o.takes)) -- (as many as are safe)
+	end
+	out.can = out.safe and room > 0
+	return out
+end
+
+local function busy() return NS.castNow() ~= nil or type(W.Drive) == "table" and W.Drive.cast ~= nil end
+local function look()
+	local o = now
+	o.hp, o.hpMax, o.mana, o.manaMax = unit(UnitHealth), unit(UnitHealthMax), unit(UnitPower, 0), unit(UnitPowerMax, 0)
+	o.lock = drive("IsWarlock") == true
+	if not o.readAt or GetTime() - o.readAt > 5 or seen ~= o.seen then -- (the spell texts hardly ever change)
+		o.readAt, o.seen = GetTime(), seen
+		o.know, o.cost = o.lock and tapSpell() or nil, o.lock and summonCost() or nil
+	end
+	o.tap = WuberHudDB.tapKeep ~= "off" and o.know or nil
+	o.takes, o.gives = o.tap and o.tap.takes, o.tap and o.tap.gives
+	o.keep = (tonumber(WuberHudDB.tapKeep) or KEEP * 100) / 100
+	o.summons = o.lock and drive("CantSummon", W.myKey) ~= true
+	local shards = tonumber(drive("Shards"))
+	o.works = o.summons and drive("IsOpen") == true and drive("Role") ~= "helper" and shards ~= 0
+	o.line = 0
+	for _, r in ipairs(NS.riders()) do if r.state == "joined" or r.state == "invited" or r.state == "queued" then o.line = o.line + 1 end end
+	o.pace = NS.mineIn and NS.mineIn(600) or 0
+	local _, dry = spell("IsSpellUsable", RITUAL)
+	o.dry = dry == true
+	o.busy, o.dead = busy(), type(UnitIsDeadOrGhost) == "function" and UnitIsDeadOrGhost("player") and true or false
+	o.plan = NS.tapPlan(o)
+	o.due = o.tap and o.works and not o.busy and not o.dead and o.plan.due or nil
+	return o
+end
+-- For the action light: what to say, or nil
+function NS.tapSay()
+	local p = now.plan
+	if not now.due or not p or not now.hp or not now.takes then return nil end
+	if not p.safe then return L["Health too low for Life Tap: eat or bandage"] end
+	return p.taps and p.taps > 1 and (L["Life Tap %d times"]):format(p.taps) or L["Life Tap once"]
+end
+
+local function label(f, justify, weight)
+	local T = NS.theme and NS.theme()
+	local fs = T and T.Text(f, "caption", "white", justify, weight or "medium") or NS.text(f, justify)
+	fs:SetWordWrap(false)
+	return fs
+end
+local function bar(f, x, wide, colour, title)
+	local b = CreateFrame("StatusBar", nil, f)
+	b:SetPoint("BOTTOMLEFT", x, 9)
+	b:SetSize(wide, 7)
+	b:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+	b:SetStatusBarColor(colour[1], colour[2], colour[3])
+	local back = b:CreateTexture(nil, "BACKGROUND")
+	back:SetAllPoints()
+	back:SetColorTexture(1, 1, 1, 0.1)
+	b.title, b.value = label(f, "LEFT", "bold"), label(f, "RIGHT")
+	b.title:SetPoint("BOTTOMLEFT", b, "TOPLEFT", 0, 3)
+	b.value:SetPoint("BOTTOMRIGHT", b, "TOPRIGHT", 0, 3)
+	b.title:SetText(title)
+	return b
+end
+local function build(bezel)
+	strip = CreateFrame("Frame", nil, bezel)
+	strip:SetSize(WIDE, TALL)
+	strip:Hide()
+	local T = NS.theme and NS.theme()
+	if T and T.Rounded then T.Rounded(strip, "card", nil, "BACKGROUND", 0) else
+		local bg = strip:CreateTexture(nil, "BACKGROUND")
+		bg:SetAllPoints()
+		bg:SetColorTexture(0.05, 0.03, 0.12, 0.9)
+	end
+	strip.hp, strip.mana = bar(strip, 12, 118, { 0.3, 0.8, 0.4 }, L["Health"]), bar(strip, 142, 138, BLUE, L["Mana"])
+	strip.seat = CreateFrame("Frame", nil, strip) -- where the button goes
+	strip.seat:SetSize(118, 28)
+	strip.seat:SetPoint("RIGHT", -6, 0)
+end
+local function buildButton()
+	if fighting() then return end
+	local ok, b = pcall(CreateFrame, "Button", "WuberHudLifeTap", UIParent, "SecureActionButtonTemplate")
+	if not ok or not b then return end
+	btn = b
+	b:Hide()
+	b:SetFrameStrata("HIGH")
+	if b.SetIgnoreParentAlpha then b:SetIgnoreParentAlpha(true) end -- (Focus fades the whole interface)
+	b:RegisterForClicks("LeftButtonUp", "LeftButtonDown") -- (the game's template acts on one of the two, as your settings say)
+	b.back = b:CreateTexture(nil, "BACKGROUND")
+	b.back:SetAllPoints()
+	b.word = label(b, "CENTER", "bold")
+	b.word:SetPoint("CENTER")
+	b:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine(now.tap and now.tap.name or L["Life Tap"], 1, 1, 1)
+		if now.takes then GameTooltip:AddLine((L["Takes %d health, gives %d mana. One click, one tap."]):format(now.takes, now.gives or now.takes), 0.8, 0.8, 0.8, true) end
+		if now.cost then GameTooltip:AddLine((L["A summon costs %d mana."]):format(now.cost), 0.8, 0.8, 0.8, true) end
+		GameTooltip:AddLine((L["It can't be clicked when it would leave you under %d%% health, or while you're casting. /wuhud tap 50 changes that, /wuhud tap off turns it off."]):format(math.floor((now.keep or KEEP) * 100 + 0.5)), 0.6, 0.6, 0.6, true)
+		GameTooltip:Show()
+	end)
+	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
+-- what the button does, and where it is: only ever touched out of combat
+local function setButton(o)
+	if not btn or fighting() then return end
+	local up = strip:IsVisible() and o.tap ~= nil and o.summons and true or false
+	local live = up and o.plan.can and not o.busy and not o.dead and true or false
+	if btn.live ~= live or btn.cast ~= (live and o.tap.name or nil) then
+		btn.live, btn.cast = live, live and o.tap.name or nil
+		btn:SetAttribute("type", live and "spell" or nil)
+		btn:SetAttribute("spell", btn.cast)
+	end
+	if up then
+		local seat = strip.seat
+		local x, y, s, base = seat:GetLeft(), seat:GetBottom(), seat:GetEffectiveScale(), UIParent:GetEffectiveScale()
+		if not (x and y and s and base and base > 0) then return btn:Hide() end
+		if btn.x ~= x or btn.y ~= y or btn.s ~= s then
+			btn.x, btn.y, btn.s = x, y, s
+			btn:SetScale(s / base)
+			btn:SetSize(seat:GetWidth(), seat:GetHeight())
+			btn:ClearAllPoints()
+			btn:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", x, y)
+		end
+	end
+	btn:SetShown(up)
+end
+
+local function draw()
+	local bezel = NS.bezelFrame and NS.bezelFrame()
+	if not bezel or not NS.tabletOn() then if strip then strip:Hide() end now.due = nil if btn and not fighting() then btn:Hide() end return end
+	local o = look()
+	if not strip then build(bezel) end
+	if not btn and o.tap then buildButton() end
+	local up = NS.focusOn() or o.due ~= nil
+	strip:SetShown(up)
+	if up then
+		-- under the tablet, or over it when there's no room
+		local low = (bezel:GetBottom() or 100) < TALL + 10
+		if strip.low ~= low then
+			strip.low = low
+			strip:ClearAllPoints()
+			if low then strip:SetPoint("BOTTOM", bezel, "TOP", 0, 4) else strip:SetPoint("TOP", bezel, "BOTTOM", 0, -4) end
+		end
+		-- (the bars take the game's values as they are, also when they're secret; the words only known ones)
+		pcall(strip.hp.SetMinMaxValues, strip.hp, 0, UnitHealthMax("player"))
+		pcall(strip.hp.SetValue, strip.hp, UnitHealth("player"))
+		pcall(strip.mana.SetMinMaxValues, strip.mana, 0, UnitPowerMax("player", 0))
+		pcall(strip.mana.SetValue, strip.mana, UnitPower("player", 0))
+		local part = o.hp and o.hpMax and o.hpMax > 0 and o.hp / o.hpMax or nil
+		strip.hp.value:SetText(part and ("%d%%"):format(math.floor(part * 100 + 0.5)) or "")
+		local hc = part and part < (o.keep or KEEP) + 0.1 and RED or { 0.3, 0.8, 0.4 }
+		strip.hp:SetStatusBarColor(hc[1], hc[2], hc[3])
+		local has = o.manaMax == nil or o.manaMax > 0
+		for _, x in ipairs({ strip.mana, strip.mana.title, strip.mana.value }) do x:SetShown(has) end
+		local left = o.summons and o.plan.left
+		strip.mana.value:SetText(left and (left == 1 and L["1 summon"] or (L["%d summons"]):format(left)) or o.mana and tostring(o.mana) or "")
+		local mc = left == 0 and RED or o.due and AMBER or GREY
+		strip.mana.value:SetTextColor(mc[1], mc[2], mc[3])
+	end
+	setButton(o)
+	if btn then
+		local p = o.plan
+		local text, c, back = L["Life Tap"], GREY, { 1, 1, 1, 0.07 }
+		if o.busy then text = L["After this cast"]
+		elseif o.hp == nil then text = L["Health unknown"]
+		elseif o.takes == nil then text = L["Reading the spell"]
+		elseif not p.safe then text, c = L["Health too low"], RED
+		elseif o.due then
+			text = p.taps and p.taps > 1 and (L["LIFE TAP x%d"]):format(p.taps) or L["LIFE TAP"]
+			c, back = WHITE, { 0.45, 0.25, 0.95, 0.65 + 0.3 * math.sin(GetTime() * 6) }
+		end
+		btn.word:SetText(text)
+		btn.word:SetTextColor(c[1], c[2], c[3])
+		btn.back:SetColorTexture(back[1], back[2], back[3], back[4])
+	end
+end
+
+function NS.tapSet(arg)
+	arg = tostring(arg or ""):lower():gsub("%%", ""):gsub("%s", "")
+	local n = tonumber(arg)
+	if arg == "off" then WuberHudDB.tapKeep = "off" return NS.say(L["Life Tap: no button and no advice. /wuhud tap on brings it back."]) end
+	if arg == "on" then WuberHudDB.tapKeep = nil
+	elseif n then WuberHudDB.tapKeep = math.max(20, math.min(90, math.floor(n + 0.5)))
+	elseif arg ~= "" then return NS.say(L["/wuhud tap 40: a Life Tap never leaves you under 40% health (20 to 90). /wuhud tap off or on."]) end
+	if WuberHudDB.tapKeep == "off" then return NS.say(L["Life Tap: no button and no advice. /wuhud tap on brings it back."]) end
+	NS.say((L["Life Tap never leaves you under %d%% health."]):format(tonumber(WuberHudDB.tapKeep) or KEEP * 100))
+end
+function NS.tapFrames() return strip, btn, now end
+
+local told = false
+C_Timer.NewTicker(0.2, function()
+	if type(WuberHudDB) ~= "table" then return end
+	local ok, why = pcall(draw)
+	if not ok and not told then told = true geterrorhandler()("Wuber HUD Life Tap: " .. tostring(why)) end
+end)
+local ev = CreateFrame("Frame")
+pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_DISABLED")
+pcall(ev.RegisterUnitEvent or ev.RegisterEvent, ev, "UNIT_SPELLCAST_SUCCEEDED", "player")
+ev:SetScript("OnEvent", function(_, e, _, _, id)
+	if e == "PLAYER_REGEN_DISABLED" then -- (the last moment before the game locks it)
+		if btn and not fighting() then pcall(btn.Hide, btn) end
+		return
+	end
+	id = W.Num(id)
+	if not (now.tap and id and id == now.tap.id and now.hp and now.mana) then return end
+	local hp, mana = now.hp, now.mana -- (what a tap really takes and gives, to be on the safe side of the text)
+	C_Timer.After(0.35, function()
+		local h, m = unit(UnitHealth), unit(UnitPower, 0)
+		if h and m and hp - h >= 5 and m - mana >= 5 then seen = { id = id, takes = hp - h, gives = m - mana } end
+	end)
+end)
+end)()
+
 
 local menu, icon
 local function slash(s) SlashCmdList["WUBERHUD"](s) end
@@ -11640,6 +12139,7 @@ SlashCmdList["WUBERHUD"] = function(msg)
 	if arg == "share" then return NS.giftShare(rest) end
 	if arg == "scout" then return NS.scoutSet(rest) end
 	if arg == "crew" then return NS.crewSet(rest) end
+	if arg == "tap" then return NS.tapSet(rest) end
 	if arg == "walkout" then return NS.walkoutTry() end
 	if arg == "focus" then
 		if rest:lower():find("^graphics") or rest:lower():find("^low") then return NS.focusLowSet() end
