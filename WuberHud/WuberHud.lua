@@ -821,7 +821,10 @@ end
 local function inactiveFor(key, d)
 	local t, n = GetTime(), tonumber(d.rank)
 	local mv = moved[key]
-	if not mv or mv.n ~= n then mv = { n = n, at = t, ch = mv ~= nil }; moved[key] = mv end -- (ch: a ride seen, not just first heard)
+	-- (ch: a ride seen, not just first heard. 2.49.0: no count just now, or one source a little behind the other, is no news of a ride)
+	if not mv then mv = { n = n, at = t, ch = false }; moved[key] = mv
+	elseif n and mv.n == nil then mv.n = n
+	elseif n and n ~= mv.n and not (NS.scouted and n < mv.n and mv.n - n <= 5) then mv = { n = n, at = t, ch = n > mv.n }; moved[key] = mv end
 	local heard = tonumber(d.heard)
 	if not heard or heard > t then return nil end
 	if t - heard > INACTIVE and t - mv.at > INACTIVE then return math.floor((t - heard) / 60) end
@@ -1468,7 +1471,7 @@ local function readRivals(place, mine)
 			local quiet = inactiveFor(key, d) -- (minutes since heard, when inactive: listed last, left out of the top price)
 			if price > 0 then
 				list[#list + 1] = { key = key, name = W.ShowName(d.name or "?", "driver"), price = price, state = d.state, -- (2.27.2: first names again, as before 2.19.2)
-					rank = d.rank, avg = tonumber(d.avgSummon), told = d.told == true, scout = d.scout, quiet = quiet,
+					rank = tonumber(d.rank) or moved[key] and moved[key].n, rankOld = tonumber(d.rank) == nil or nil, avg = tonumber(d.avgSummon), told = d.told == true, scout = d.scout, quiet = quiet,
 					standing = lowFare(key, d) and 5 or call("VigStanding", W.VigStanding, d) or 4 }
 				if d.state ~= "paused" and not quiet and list[#list].standing ~= 5 and (not lowest or price < lowest) then lowest = price end
 			end
@@ -1489,6 +1492,7 @@ local function readRivals(place, mine)
 		if aa ~= bb then return bb end
 		if a.price ~= b.price then return a.price < b.price end
 		if a.state ~= b.state then return STATE_ORDER[a.state] < STATE_ORDER[b.state] end
+		if a.told ~= b.told then return b.told end -- (2.49.0: their own word before what others say of them)
 		return a.name < b.name
 	end)
 	return list, lowest
@@ -2679,6 +2683,7 @@ local function buildDash(root)
 	f.best:RegisterForClicks("LeftButtonUp", "RightButtonUp") -- (2.29.0: right-click pauses the price steps)
 	T.SetFont(f.best.label, "sub", "bold")
 	f.list = card(f, PAD, 0, w, 10, tooltip)
+	NS.listWheel(f.list)
 	f.rows = {}
 	for i = 1, MAX_ROWS do
 		local at = -(7 + ROW * (i - 1))
@@ -2732,6 +2737,7 @@ function NS.driverLight(r, d)
 			GameTooltip:AddLine(head, c[1] / 255, c[2] / 255, c[3] / 255)
 			GameTooltip:AddLine(words, 0.8, 0.8, 0.8, true)
 			if x.scout then GameTooltip:AddLine("Seen by your scout, not by this character.", 0.6, 0.6, 0.65, true) end
+			if x.rankOld then GameTooltip:AddLine(x.rank and "Their ride count is the last one known: nobody hears them directly right now." or "No ride count: other players' lists don't say how many rides a driver has.", 0.6, 0.6, 0.65, true) end
 			if x.told then GameTooltip:AddLine("~ before the price: passed on by other drivers, not heard from them.", 0.6, 0.6, 0.65, true) end
 			-- (2.32.1) when they last got a ride, and when Wuber last heard them
 			if NS.driverSeen and x.key then
@@ -2758,11 +2764,120 @@ function NS.driverLight(r, d)
 end
 end)()
 
+-- (2.49.0) The lists of drivers scroll with the mouse wheel. Where the list starts: 0 is the top, and again at another place.
+function NS.listFrom(m, most)
+	if NS.listPlace ~= m.place then NS.listPlace, NS.listAt = m.place, 0 end
+	NS.listAt = math.max(0, math.min(NS.listAt or 0, #m.rivals - most))
+	return NS.listAt
+end
+function NS.listWheel(f)
+	f:EnableMouseWheel(true)
+	f:SetScript("OnMouseWheel", function(_, delta)
+		local was = NS.listAt or 0
+		NS.listAt = math.max(0, was - delta * 3)
+		if NS.listAt ~= was then refresh() end
+	end)
+end
+-- The line under a list: nobody, or which of them are shown
+function NS.listFoot(n, from, most)
+	if n == 0 then return "No other drivers here" end
+	return n > most and ("%d to %d of %d, scroll for more"):format(from + 1, math.min(n, from + most), n) or nil
+end
+
+---------------------------------------------------------------------------
+-- (2.49.0) Everybody at my place, under the map in the tablet, where there's room: the most rides in the last hour first, me among them.
+-- NS.hereList(m): rows { d (the list's row; nil: me), me, got (rides in the last hour), total, ago (s since their last ride seen), price }.
+---------------------------------------------------------------------------
+;(function()
+local LINE_, TOP_ = 16, 20
+local box, lines, from, placeWas = nil, {}, 0, nil
+function NS.hereList(m)
+	local out, all = {}, m.share and m.share.all or {}
+	for _, d in ipairs(m.rivals or {}) do
+		local sec, saw
+		if NS.driverSeen then sec, saw = NS.driverSeen(d.key) end
+		local got = math.floor((all[d.key] or 0) + 0.5)
+		out[#out + 1] = { d = d, name = d.name or "?", got = got, total = d.rank, ago = saw and sec or nil, price = d.price,
+			unknown = d.rank == nil and got == 0 }
+	end
+	if m.place and m.status ~= "OFF" then
+		out[#out + 1] = { me = true, name = "You", got = math.floor((all[ME] or 0) + 0.5), total = tonumber(dr("RankCount")), price = m.price }
+	end
+	table.sort(out, function(a, b)
+		if a.got ~= b.got then return a.got > b.got end
+		if (a.unknown or false) ~= (b.unknown or false) then return b.unknown end
+		if (a.total or 0) ~= (b.total or 0) then return (a.total or 0) > (b.total or 0) end
+		return a.name < b.name
+	end)
+	return out
+end
+local function ago(s)
+	if not s then return "-" end
+	return s < 60 and "now" or s < 3600 and math.floor(s / 60) .. " min" or math.floor(s / 3600) .. " h"
+end
+local function word_(parent, x, w, justify)
+	local th = NS.theme and NS.theme()
+	local fs = th and th.Text(parent, "caption", "white", justify, "medium") or parent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+	fs:SetJustifyH(justify)
+	fs:SetWordWrap(false)
+	fs:SetWidth(w)
+	fs.x = x
+	return fs
+end
+local function line(i)
+	local r = lines[i]
+	if r then return r end
+	r = { name = word_(box, 6, 148, "LEFT"), got = word_(box, 154, 64, "RIGHT"), total = word_(box, 222, 50, "RIGHT"), last = word_(box, 276, 62, "RIGHT"),
+		price = word_(box, 340, 72, "RIGHT") }
+	for _, fs in pairs(r) do fs:SetPoint("TOPLEFT", fs.x, -(TOP_ + LINE_ * (i - 2))) end
+	lines[i] = r
+	return r
+end
+local function put_(fs, text, c) fs:SetText(text) fs:SetTextColor(c[1], c[2], c[3]) end
+function NS.hereDraw(panel, m)
+	local room = NS.tabletOn and NS.tabletOn() and (hud:GetHeight() or 0) - (panel:GetHeight() or 0) or 0
+	local most = math.floor((room - TOP_ - LINE_ - 4) / LINE_)
+	if most < 2 then if box then box:Hide() end return end
+	if not box then
+		box = CreateFrame("Frame", nil, panel)
+		box:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", 0, 0)
+		box:SetPoint("TOPRIGHT", panel, "BOTTOMRIGHT", 0, 0)
+		box:EnableMouseWheel(true)
+		box:SetScript("OnMouseWheel", function(_, delta) from = math.max(0, from - delta * 3) NS.hereDraw(panel, model) end)
+		box.foot = word_(box, 6, 400, "LEFT")
+	end
+	box:SetHeight(room)
+	box:Show()
+	if placeWas ~= m.place then placeWas, from = m.place, 0 end
+	local list, soft = NS.hereList(m), { 0.67, 0.64, 0.75 }
+	from = math.max(0, math.min(from, #list - most))
+	local h = line(1)
+	put_(h.name, "Busiest here", WHITE) put_(h.got, "last hour", soft) put_(h.total, "total", soft) put_(h.last, "last ride", soft) put_(h.price, "price", soft)
+	for i = 2, math.max(#lines, most + 1) do
+		local r, e = line(i), i <= most + 1 and list[i - 1 + from] or nil
+		if e then
+			local c = e.me and { 0.72, 0.58, 1 } or WHITE
+			put_(r.name, e.me and "You" or NS.driverName(e.d), c)
+			put_(r.got, e.unknown and "not known" or tostring(e.got), e.got > 0 and GREEN or soft)
+			put_(r.total, e.total and tostring(e.total) or "-", soft)
+			put_(r.last, e.me and "" or ago(e.ago), soft)
+			put_(r.price, e.price and ((e.d and e.d.told and "~" or "") .. coins(e.price)) or "-", c)
+		end
+		for _, fs in pairs(r) do if fs.SetText then fs:SetShown(e ~= nil) end end
+		NS.driverLight(r, e and e.d or nil)
+	end
+	local foot = #list == 0 and "No drivers here yet" or #list > most and ("%d to %d of %d, scroll for more"):format(from + 1, math.min(#list, from + most), #list) or ""
+	put_(box.foot, foot, soft)
+	box.foot:ClearAllPoints()
+	box.foot:SetPoint("TOPLEFT", 6, -(TOP_ + LINE_ * most))
+end
+end)()
+
 -- The rows of drivers, `most` at most from the cheapest; returns how many lines it takes.
 local function drawRows(rows_, more, m, most, fixed, top, line)
-	local n = #m.rivals
+	local n, from = #m.rivals, NS.listFrom(m, most)
 	for i, r in ipairs(rows_) do
-		local d = i <= most and m.rivals[i] or nil
+		local d = i <= most and m.rivals[i + from] or nil
 		if d then
 			local colour = (d.quiet or d.odd) and GREY or d.hurts and RED or d.soon and AMBER or (d.state == "paused" and GREY) or WHITE
 			ink(r.name, NS.driverName(d), colour, fixed)
@@ -2799,7 +2914,7 @@ local function drawRows(rows_, more, m, most, fixed, top, line)
 		end
 	end
 	local shown = math.min(n, most)
-	local extra = n == 0 and "No other drivers here" or n > most and ("+" .. (n - most) .. " more") or nil
+	local extra = NS.listFoot(n, from, most)
 	more:SetShown(extra ~= nil)
 	if extra then
 		ink(more, extra, GREY, fixed)
@@ -2943,6 +3058,7 @@ local function buildGlass(root)
 		}
 	end
 	f.more = words_("caption", PALE, "LEFT", "medium", "TOPLEFT", 12, 0, w)
+	NS.listWheel(f)
 	return f
 end
 
@@ -3228,6 +3344,7 @@ local function build()
 
 	f.listTop = top + 22 + 6
 	f.more = text(p, "LEFT")
+	NS.listWheel(p)
 	f.more:SetTextColor(GREY[1], GREY[2], GREY[3])
 	for i = 1, MAX_ROWS do
 		local y = -(f.listTop + LINE * (i - 1))
@@ -3317,7 +3434,7 @@ local function draw()
 
 	local n = #m.rivals
 	for i = 1, MAX_ROWS do
-		local r, d = rows[i], m.rivals[i]
+		local r, d = rows[i], i <= MAX_ROWS and m.rivals[i + NS.listFrom(m, MAX_ROWS)] or nil
 		if d then
 			local colour = (d.quiet or d.odd) and GREY or d.hurts and RED or d.soon and AMBER or (d.state == "paused" and GREY) or WHITE
 			put(r.name, NS.driverName(d), colour)
@@ -3354,7 +3471,7 @@ local function draw()
 		r.name:SetWidth(nameW)
 	end
 	local shown = math.min(n, MAX_ROWS)
-	local extra = n == 0 and "No other drivers here" or n > MAX_ROWS and ("+" .. (n - MAX_ROWS) .. " more") or nil
+	local extra = NS.listFoot(n, NS.listFrom(m, MAX_ROWS), MAX_ROWS)
 	f.more:SetShown(extra ~= nil)
 	if extra then
 		f.more:SetText(extra)
@@ -4041,6 +4158,7 @@ end
 -- With every redraw of the HUD: the state, the words, the maps and pins
 local drawFailed = false
 local function radarDraw(m)
+	NS.hereDraw(panel, m)
 	judge(m)
 	local st = STYLE[state] or STYLE.off
 	panel.title:SetText(st[1])

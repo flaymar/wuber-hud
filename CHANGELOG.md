@@ -1,5 +1,11 @@
 # Changelog
 
+## Wuber HUD 2.49.0 (not on CurseForge yet)
+
+- The list of drivers scrolls with the mouse wheel, so you can see everyone instead of "+12 more"
+- New under the map: everyone at your place, busiest first, with their rides in the last hour, total rides, last ride and price
+- A driver keeps the last ride count known when your Wuber stops hearing them directly
+
 ## Wuber HUD 2.48.1 (not on CurseForge yet)
 
 - The scout now connects. Both characters took themselves for the driver, and each waited for the other
