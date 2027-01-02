@@ -2952,6 +2952,8 @@ function NS.listWheel(f)
 end
 -- The line under a list: nobody, or which of them are shown
 function NS.listFoot(n, from, most)
+	local led = NS.crewLead() -- (2.52.2: in a crew this window hears few drivers, so an empty or short list isn't how it is)
+	if led and n <= most then return (n == 0 and L["Drivers here: see %s's HUD"] or L["More on %s's HUD"]):format(led.name) end
 	if n == 0 then return L["No other drivers here"] end
 	return n > most and (L["%d to %d of %d, scroll for more"]):format(from + 1, math.min(n, from + most), n) or nil
 end
@@ -3187,6 +3189,7 @@ local function drawDash(f, m)
 	local e = m.traffic
 	ink(lines[2].value, e and (L["%d open, %d busy, %d waiting"]):format(e.open, e.busy, e.waiting) or L["nobody heard here"], NS.partial() and AMBER or e and WHITE or GREY)
 	ink(lines[3].value, m.asks .. L[" in the last hour"], m.asks > 0 and WHITE or GREY)
+	if crew then ink(lines[2].value, L["on the leader's HUD"], GREY) end
 	if crew then ink(lines[3].value, crew.line == 0 and L["nobody"] or crew.line .. (crew.line == 1 and L[" rider"] or L[" riders"]), crew.line > 0 and WHITE or GREY) end
 	local p = m.places
 	if p.better then

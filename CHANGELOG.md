@@ -1,5 +1,9 @@
 # Changelog
 
+## Wuber HUD 2.52.2 (not on CurseForge yet)
+
+- Crew view: the driver list and Traffic point to the leader's HUD instead of saying nobody is there
+
 ## Wuber HUD 2.52.1 (not on CurseForge yet)
 
 - Crew view: What if says it's on the leader's HUD instead of measuring forever, Traffic says "only your crew", and the log no longer guesses how a rider asked
