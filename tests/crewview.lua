@@ -112,3 +112,31 @@ test("crew view: no figures that aren't right", function()
 	ok(#w.NS.model.places.list > 0, "measured again when I lead") page.scripts.OnUpdate(page, 2) ok(shows(w, "Ironforge"), "on the page too")
 	eq(#M.errors, 0, "no errors")
 end)
+test("crew view: the walkout", function()
+	local w = window(true) M.run(10)
+	w.env.UnitRace, w.env.UnitLevel = function() return "Night Elf" end, function() return 60 end
+	w.W.Drive.customers = { a = { state = "queued", name = "Ann One" }, b = { state = "summoning", name = "Bea Two" } }
+	local page = w.NS.trafficFrame()
+	local function play(s) for i = 1, s * 5 do M.run(0.2) page.scripts.OnUpdate(page, 0.2) local st = w.NS.walkoutFrame() if st and st.shown and st.scripts.OnUpdate then st.scripts.OnUpdate(st, 0.2) end end end
+	play(2)
+	local st = w.NS.walkoutFrame()
+	ok(st and st.shown, "the stage is up") eq(st.name.text, "Bea Two", "up next: the one furthest along") eq(st.kicker.text, "UP NEXT", "and says so")
+	w.NS.walkoutAdd({ name = "Cat Three", bio = { words = "Level 60 Night Elf Druid" }, copper = 12500 })
+	w.NS.walkoutAdd({ name = "Dee Four", copper = 10000, tip = true })
+	play(3) eq(st.name.text, "Cat Three", "the one who paid walks") eq(st.kicker.text, "NOW DEPARTING", "on the screen") eq(st.sub.text, "Level 60 Night Elf Druid", "who they are") eq(st.pay.text, "", "the gold comes at the portal")
+	play(5) ok(st.pay.text:find("1.25 gold", 1, true), "what they paid: " .. tostring(st.pay.text))
+	play(4) eq(st.name.text, "Dee Four", "then the next, in turn") eq(st.kicker.text, "PAID, WITH A TIP", "a tip is named")
+	play(10) eq(st.name.text, "Bea Two", "and quiet again")
+	-- a model frame that has since been given to somebody else is never shown under this name
+	local md = { guid = "one" } setmetatable(md, { __index = function() return function() end end })
+	w.NS.walkoutAdd({ name = "Eve Five", model = md }) md.guid = "two" play(3)
+	local seen st.man.SetAlpha = function(_, a) seen = a end play(0.4) ok((seen or 0) > 0, "the plain figure walks instead")
+	play(9) w.NS.walkoutAdd({ name = "Old News" }) M.run(60) play(1) eq(st.name.text, "Bea Two", "an old one isn't played late")
+	w.lead, w.beacon = nil, { dest = "Stormwind", price = 10000, state = "open" } M.run(8) page.scripts.OnUpdate(page, 2)
+	ok(not st.shown, "the leader keeps the live traffic") eq(#M.errors, 0, "no errors")
+end)
+test("crew view: Elsewhere says whose HUD has it", function()
+	local w = window(true) M.run(30) local n = 0
+	for _, f in ipairs(w.frames) do if f.shown and f.text == "on the leader's HUD" then n = n + 1 end ok(not (f.shown and type(f.text) == "string" and f.text:find("^measuring")), "not that it's measuring") end
+	ok(n >= 2, "Traffic and Elsewhere both") 
+end)

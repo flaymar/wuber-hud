@@ -1,5 +1,11 @@
 # Changelog
 
+## Wuber HUD 2.55.0 (not on CurseForge yet)
+
+- New in the crew view: the walkout. When a rider pays, their own character walks out of the tunnel, down the ramp past the crowd and into the portal, with their name, level and class on the screen. Type `/wuhud walkout` to see one with your own character
+- The price button says "Testing" while a price rests on fewer than 30 of your rides
+- Crew view: Elsewhere points to the leader's HUD again
+
 ## Wuber HUD 2.54.0 (not on CurseForge yet)
 
 - The price button now looks at every price you've measured within the shared range, not only the cheapest and the top. With everyone at 1 gold it used to skip 1 gold 25 silver

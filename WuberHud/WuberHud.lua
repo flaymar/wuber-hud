@@ -2079,6 +2079,8 @@ local function bestLabel(m, short) -- (short: the narrow glass look)
 		if p == b then return short and L["At the best price"] or (L["At "] .. coins(b) .. L[" \194\183 earns most here"]), false end
 		return L["Set "] .. coins(b) .. (short and "" or L[" \194\183 earned more here"]), true
 	end
+	local e = m.evPick and p == b and m.ev and m.ev[b]
+	if e and (e.mine or 0) < 30 then return short and L["Testing this price"] or (L["Testing "] .. coins(b) .. (L[" \194\183 %d rides so far"]):format(math.floor((e.mine or 0) + 0.5))), false end
 	if m.evPick and p == b then return short and L["At the best price"] or (L["At "] .. coins(b) .. L[" \194\183 earns most here"]), false end
 	if m.evPick == "try" and p < b then return L["Try "] .. coins(b) .. (short and "" or L[" \194\183 may earn more"]), true end
 	if p == b then return short and L["At the top price"] or L["You're at the top price"], false end
@@ -2086,6 +2088,7 @@ local function bestLabel(m, short) -- (short: the narrow glass look)
 	if p < b then return L["Raise to "] .. coins(b) .. (short and "" or (m.evOk and L[" \194\183 earned more"] or L[" \194\183 try it"])), true end
 	return L["Lower to "] .. coins(b) .. (short and "" or L[" \194\183 get your share"]), true
 end
+NS.bestLabel = bestLabel
 
 -- (both read Wuber again at the click: not the prices of the last redraw)
 local function shareBest(_, button)
@@ -3196,10 +3199,11 @@ local function drawDash(f, m)
 	local e = m.traffic
 	ink(lines[2].value, e and (L["%d open, %d busy, %d waiting"]):format(e.open, e.busy, e.waiting) or L["nobody heard here"], NS.partial() and AMBER or e and WHITE or GREY)
 	ink(lines[3].value, m.asks .. L[" in the last hour"], m.asks > 0 and WHITE or GREY)
-	if crew then ink(lines[2].value, L["on the leader's HUD"], GREY) ink(lines[4].value, L["on the leader's HUD"], GREY) end
+	if crew then ink(lines[2].value, L["on the leader's HUD"], GREY) end
 	if crew then ink(lines[3].value, crew.line == 0 and L["nobody"] or crew.line .. (crew.line == 1 and L[" rider"] or L[" riders"]), crew.line > 0 and WHITE or GREY) end
 	local p = m.places
-	if p.better then
+	if crew then ink(lines[4].value, L["on the leader's HUD"], GREY)
+	elseif p.better then
 		ink(lines[4].value, "", GREEN)
 		NS.fit(lines[4].value, "", tostring(W.PlaceLabel(p.better.place)), " ~" .. gold(p.better.each) .. "/h", lines[4].value:GetWidth() or 200)
 	elseif p.wanted then
@@ -5208,6 +5212,278 @@ end)
 end)()
 
 ---------------------------------------------------------------------------
+-- (2.55.0) The walkout: the Traffic page in the crew view, where the only riders are our own. When one of them has paid, their real character
+-- comes out of the tunnel, down the ramp between the crowd, strikes a pose and steps into the portal, with their name on the screen.
+--   NS.walkoutAdd{ name, model, bio, copper, tip }: one more walkout, MOST at most in line; older than STALE s when it's their turn: skipped.
+--   NS.walkoutLay(page, top, height, m): the page lays the stage out each second and shows it; m: the model (who's next in line).
+--   /wuhud walkout: one with your own character, on any page layout, to see it.
+-- Only drawn on your own screen: nothing is sent.
+---------------------------------------------------------------------------
+;(function()
+local MEDIA = "Interface\\AddOns\\WuberHud\\Media\\"
+local WALK, POSE, GATE, LONG = 0.9, 5.4, 7.2, 9.6  -- s from the start: the walk begins, the pose, into the portal, the end
+local MOST, STALE, BACK = 3, 40, 0.34              -- BACK: how big they are at the door
+local DOOR, MARK = 0.45, 0.30                      -- where their feet are, as a part of the stage's height: at the door, on the portal
+local LAMPS, LAMP_Y = { 0.12, 0.28, 0.72, 0.88 }, 0.12
+local POSES = { 66, 68, 82, 69, 70 }               -- wave, cheer, flex, dance, laugh
+local GOLD, WHITE, SOFT, VIOLET = { 1, 0.82, 0.3 }, { 1, 1, 1 }, { 0.72, 0.68, 0.84 }, { 0.66, 0.46, 1 }
+local st, line, show, demoTill = nil, {}, nil, 0
+
+local function tex(file, layer, sub, add)
+	local t = st:CreateTexture(nil, layer, nil, sub or 0)
+	t:SetTexture(MEDIA .. file, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+	if add then t:SetBlendMode("ADD") end
+	return t
+end
+local function words(size, justify, weight)
+	local T = NS.theme and NS.theme()
+	local fs = T and T.Text(st.top, size, "white", justify, weight or "bold") or NS.text(st.top, justify)
+	fs:SetWordWrap(false)
+	return fs
+end
+-- a picture turned inside a flat oval
+local function turn(t, a)
+	local c, s = math.cos(a) * 0.707, math.sin(a) * 0.707
+	t:SetTexCoord(0.5 - c - s, 0.5 - c + s, 0.5 - c + s, 0.5 + c + s, 0.5 + c - s, 0.5 - c - s, 0.5 + c + s, 0.5 + c - s)
+end
+local function ease(k) k = math.max(0, math.min(1, k)) return k * k * (3 - 2 * k) end
+
+-- "Level 60 Night Elf Druid", while they're in the group
+function NS.riderBio(unit)
+	if not unit or not (UnitExists and UnitExists(unit)) then return nil end
+	local level, race, class, file = tonumber(UnitLevel and UnitLevel(unit)) or 0, UnitRace and UnitRace(unit), nil, nil
+	if UnitClass then class, file = UnitClass(unit) end
+	local out = (level > 0 and (L["Level %d"]):format(level) or "") .. (type(race) == "string" and " " .. race or "") .. (type(class) == "string" and " " .. class or "")
+	local c = type(RAID_CLASS_COLORS) == "table" and file and RAID_CLASS_COLORS[file]
+	return { words = (out:gsub("^%s+", "")), colour = type(c) == "table" and { c.r, c.g, c.b } or nil }
+end
+
+function NS.walkoutAdd(e)
+	if type(e) ~= "table" or type(e.name) ~= "string" then return false end
+	e.at, e.guid = GetTime(), e.model and e.model.guid
+	line[#line + 1] = e
+	while #line > MOST do table.remove(line, 1) end
+	return true
+end
+function NS.walkoutOn() return GetTime() < demoTill end
+function NS.walkoutTry()
+	if NS.toggleTraffic then NS.toggleTraffic(true) end
+	demoTill = GetTime() + LONG + 2
+	local md = NS.trafficModel and NS.trafficModel("player")
+	NS.walkoutAdd({ name = tostring(W.Full and W.Me and W.Full(W.Me()) or UnitName("player") or "?"), model = md, bio = NS.riderBio("player"), test = true, tip = true })
+	NS.say(L["The walkout plays on the tablet's Traffic page."])
+end
+
+local function build(page)
+	st = CreateFrame("Frame", nil, page)
+	st:Hide()
+	if st.SetClipsChildren then st:SetClipsChildren(true) end
+	st.art = tex("st_arena", "BACKGROUND", 0)
+	st.art:SetAllPoints()
+	st.door = tex("st_glow", "BORDER", 1, true)
+	st.spots = {}
+	for i = 1, #LAMPS do st.spots[i] = tex("st_beam", "ARTWORK", 1, true) st.spots[i].seed = i * 1.9 end
+	st.flash = {} -- the crowd's phones
+	for i = 1, 14 do st.flash[i] = tex("st_glow", "ARTWORK", 2, true) st.flash[i]:SetSize(16, 16) st.flash[i]:SetAlpha(0) st.flash[i].next = math.random() * 3 st.flash[i].at = -9 end
+	st.pool = tex("st_glow", "ARTWORK", 3, true)
+	st.portal = tex("st_vortex", "ARTWORK", 4, true)
+	st.portal2 = tex("st_vortex2", "ARTWORK", 5, true)
+	st.rim = tex("tb_pad", "ARTWORK", 6, true)
+	st.man = tex("tb_person", "ARTWORK", 7)
+	st.man:SetAlpha(0)
+	-- over the 3D figure: the beam, sparks and words
+	st.top = CreateFrame("Frame", nil, st)
+	st.top:SetAllPoints()
+	local function over(file, sub) local t = st.top:CreateTexture(nil, "ARTWORK", nil, sub) t:SetTexture(MEDIA .. file) t:SetBlendMode("ADD") t:SetAlpha(0) return t end
+	st.beam, st.burst, st.bits = over("tb_beam", 1), over("st_glow", 2), {}
+	for i = 1, 16 do st.bits[i] = over("tb_star", 3) st.bits[i].seed = (i * 0.618 + i * i * 0.013) % 1 end
+	st.plate = st.top:CreateTexture(nil, "ARTWORK", nil, 4)
+	st.plate:SetColorTexture(0.05, 0.03, 0.12, 0.82)
+	st.bar = st.top:CreateTexture(nil, "ARTWORK", nil, 5)
+	st.bar:SetSize(3, 32)
+	st.kicker, st.name, st.sub, st.pay = words("caption", "LEFT"), words("title", "LEFT"), words("caption", "RIGHT", "medium"), words("title", "RIGHT")
+	st:SetScript("OnUpdate", function() local ok, why = pcall(st.draw) if not ok and not st.told then st.told = true geterrorhandler()("Wuber HUD walkout: " .. tostring(why)) end end)
+	st:SetScript("OnHide", function() if show and show.model then show.model:Hide() end show = nil end)
+end
+
+local function stop() if show and show.model then show.model:Hide() end show = nil end
+
+local function draw()
+	local now, w, h = GetTime(), st:GetWidth() or 0, st:GetHeight() or 0
+	if w < 80 or h < 80 then return end
+	if show and now - show.from > LONG then stop() end
+	while not show and line[1] do
+		local e = line[1]
+		if e.model and now - e.at < 1.5 and NS.trafficEmpty and NS.trafficEmpty(e.model) then break end -- (their character is still loading)
+		table.remove(line, 1)
+		if now - e.at <= STALE then
+			if e.model and NS.trafficEmpty and NS.trafficEmpty(e.model) then e.model = nil end -- (nothing loaded in it: the small figure walks)
+			e.from, e.pose = now, POSES[math.random(#POSES)]
+			show = e
+			if e.model then
+				e.model:SetParent(st)
+				e.model:SetFrameLevel(st:GetFrameLevel() + 3)
+				e.model.anim = nil
+				e.model:Show()
+			end
+		end
+	end
+	-- (a model frame is used again for a later rider: never somebody else under this name)
+	if show and show.model and show.model.guid ~= show.guid then show.model = nil end
+	st.top:SetFrameLevel(st:GetFrameLevel() + 8)
+	local t = show and now - show.from or nil
+	local live = t and math.min(ease(t / 0.8), ease((LONG - t) / 1)) or 0 -- how much of a show it is right now
+	local gate = t and math.max(0, 1 - math.abs(t - GATE - 0.35) / 0.75) or 0 -- the moment the portal takes them
+	st.art:SetVertexColor(0.62 + 0.38 * live, 0.62 + 0.38 * live, 0.62 + 0.38 * live)
+	-- the door
+	local doorway = t and t < POSE and live * (0.75 + 0.25 * math.sin(now * 7)) or 0.18 + 0.06 * math.sin(now * 1.3)
+	st.door:ClearAllPoints()
+	st.door:SetPoint("CENTER", st, "BOTTOMLEFT", w * 0.5, h * 0.60)
+	st.door:SetSize(w * 0.34, h * 0.62)
+	st.door:SetVertexColor(VIOLET[1], VIOLET[2], VIOLET[3])
+	st.door:SetAlpha(doorway)
+	-- where they are
+	local u = t and math.max(0, math.min(1, (t - WALK) / (POSE - WALK))) or 1
+	local size = BACK / (BACK + (1 - BACK) * (1 - u)) -- (as somebody walking up to you grows: slowly at first)
+	local feet = h * (DOOR + (MARK - DOOR) * (size - BACK) / (1 - BACK))
+	-- the spotlights: sweeping, then on them
+	for i, s in ipairs(st.spots) do
+		local lx, ly = w * LAMPS[i], h * (1 - LAMP_Y)
+		local tx, ty = w * (0.5 + 0.34 * math.sin(now * 0.45 + s.seed)), -h * 0.06
+		if t then
+			local on = ease((t - 0.3 - i * 0.12) / 0.9)
+			tx, ty = tx + (w * 0.5 - tx) * on, ty + (feet - ty) * on
+			if t > GATE + 1 then tx, ty = w * (0.5 + 0.4 * math.sin(now * 2.2 + s.seed)), -h * 0.06 end
+		end
+		local dx, dy = tx - lx, ly - ty
+		s:ClearAllPoints()
+		s:SetSize(w * 0.17, math.max(10, dy + h * 0.04))
+		s:SetPoint("TOP", st, "BOTTOMLEFT", lx, ly)
+		if s.SetVertexOffset then s:SetVertexOffset(2, dx, 0) s:SetVertexOffset(4, dx, 0) end -- (the lower corners pushed aside: it leans, and stays a clean cone)
+		local c = show and show.tip and GOLD or i % 2 == 0 and { 0.78, 0.62, 1 } or { 0.9, 0.85, 1 }
+		s:SetVertexColor(c[1], c[2], c[3])
+		s:SetAlpha(0.13 + 0.42 * live)
+	end
+	for i, p in ipairs(st.flash) do
+		if now > p.next then
+			p.at, p.next = now, now + (show and 0.25 + math.random() * 0.9 or 3 + math.random() * 8)
+			local side, y = math.random() < 0.5 and -1 or 1, math.random()
+			p:ClearAllPoints()
+			p:SetPoint("CENTER", st, "BOTTOMLEFT", w * (0.5 + side * (0.17 + 0.19 * y + math.random() * (0.27 - 0.13 * y))), h * (0.38 - 0.16 * y))
+		end
+		p:SetAlpha(math.max(0, 1 - (now - p.at) / 0.22) * 0.85)
+	end
+	-- the portal at the end of the ramp
+	local heat = math.max(t and 0.45 + 0.4 * live + gate or 0, st.waiting and 0.5 or 0.3)
+	for i, p in ipairs({ st.portal, st.portal2 }) do
+		p:ClearAllPoints()
+		p:SetPoint("CENTER", st, "BOTTOMLEFT", w * 0.5, h * MARK)
+		p:SetSize(w * (0.60 + 0.12 * gate), h * (0.25 + 0.05 * gate))
+		turn(p, now * (i == 1 and 0.9 or -1.5) * (1 + live))
+		p:SetAlpha(math.min(1, heat * (i == 1 and 1 or 0.8)))
+	end
+	st.rim:ClearAllPoints()
+	st.rim:SetPoint("CENTER", st, "BOTTOMLEFT", w * 0.5, h * MARK)
+	st.rim:SetSize(w * 0.36, h * 0.145)
+	st.rim:SetVertexColor(VIOLET[1], VIOLET[2], VIOLET[3])
+	st.rim:SetAlpha(0.35 + 0.35 * live)
+	st.pool:ClearAllPoints()
+	st.pool:SetPoint("CENTER", st, "BOTTOMLEFT", w * 0.5, feet)
+	st.pool:SetSize(w * 0.34 * size + 20, h * 0.16 * size + 8)
+	st.pool:SetAlpha(t and t < GATE + 0.6 and 0.28 * live or 0)
+	-- the rider
+	local gone = t and ease((t - GATE) / 0.7) or 1
+	local tall = h * 0.66 * size
+	if t and show.model then
+		local md = show.model
+		local function anim(n) if md.anim ~= n then md.anim = n pcall(md.SetAnimation, md, n) end end
+		md:ClearAllPoints()
+		md:SetSize(tall * 0.78 * (1 - 0.7 * gone), tall * (1 + 0.5 * gone))
+		md:SetPoint("BOTTOM", st, "BOTTOMLEFT", w * 0.5 + math.sin(t * 5) * 2 * size * (u < 1 and 1 or 0), feet - tall * 0.06 + h * 0.2 * gone)
+		md:SetAlpha(math.min(ease((t - WALK + 0.35) / 0.6), 1 - gone))
+		if t < POSE then anim(4) pcall(md.SetFacing, md, 0) elseif t < GATE then anim(show.pose) pcall(md.SetFacing, md, 0) else anim(37) pcall(md.SetFacing, md, (t - GATE) * 14) end
+	end
+	local flat = t and not show.model
+	st.man:SetAlpha(flat and math.min(ease((t - WALK + 0.35) / 0.6), 1 - gone) or 0)
+	if flat then
+		local c = show.bio and show.bio.colour or GOLD
+		st.man:ClearAllPoints()
+		st.man:SetSize(tall * 0.62, tall * 0.8 * (1 + 0.5 * gone))
+		st.man:SetPoint("BOTTOM", st, "BOTTOMLEFT", w * 0.5, feet + (u < 1 and math.abs(math.sin(t * 7)) * 4 * size or 0))
+		st.man:SetVertexColor(c[1], c[2], c[3])
+	end
+	st.beam:ClearAllPoints()
+	st.beam:SetPoint("BOTTOM", st.top, "BOTTOMLEFT", w * 0.5, h * MARK)
+	st.beam:SetSize(w * (0.08 + 0.10 * gate), h * 0.72)
+	st.beam:SetVertexColor(0.8, 0.65, 1)
+	st.beam:SetAlpha(gate * 0.75)
+	st.burst:ClearAllPoints()
+	st.burst:SetPoint("CENTER", st.top, "BOTTOMLEFT", w * 0.5, h * (MARK + 0.12))
+	st.burst:SetSize(w * (0.3 + 0.9 * gate), h * (0.4 + 0.9 * gate))
+	st.burst:SetAlpha(gate * gate * 0.5)
+	for i, b in ipairs(st.bits) do -- sparks up from the portal; a tip: gold coming down over the whole ramp
+		local rain = t and show.tip and t > POSE
+		local life = rain and ((now * 0.55 + b.seed) % 1) or t and t > GATE and (t - GATE) / (LONG - GATE) or nil
+		if life then
+			local x = (b.seed - 0.5)
+			b:ClearAllPoints()
+			if rain then b:SetPoint("CENTER", st.top, "BOTTOMLEFT", w * (0.5 + x * 0.9), h * (0.95 - 0.85 * life))
+			else b:SetPoint("CENTER", st.top, "BOTTOMLEFT", w * (0.5 + x * (0.3 + 0.8 * life)), h * (MARK + (0.22 + (i * 7 % 5) * 0.11) * math.sin(life * math.pi * 0.8))) end
+			local c = rain and GOLD or i % 2 == 0 and VIOLET or WHITE
+			b:SetVertexColor(c[1], c[2], c[3])
+			b:SetSize(rain and 11 or 9, rain and 11 or 9)
+			b:SetAlpha((1 - life) * (rain and live or 1))
+		else b:SetAlpha(0) end
+	end
+	-- the screen along the bottom: who's on the ramp, or who's next
+	local slide = t and math.min(ease((t - 0.4) / 0.5), ease((LONG - 0.1 - t) / 0.4)) or 1
+	local c = t and show.bio and show.bio.colour or VIOLET
+	st.plate:ClearAllPoints()
+	st.plate:SetPoint("BOTTOMLEFT", 0, 0)
+	st.plate:SetSize(w, 44)
+	st.bar:ClearAllPoints()
+	st.bar:SetPoint("LEFT", st.plate, "LEFT", 8, 0)
+	st.bar:SetColorTexture(c[1], c[2], c[3], 1)
+	for _, fs in ipairs({ st.kicker, st.name, st.sub, st.pay }) do fs:ClearAllPoints() fs:SetAlpha(slide) end
+	local off = 18 - (1 - slide) * 40
+	st.kicker:SetPoint("TOPLEFT", st.plate, "TOPLEFT", off, -6)
+	st.name:SetPoint("BOTTOMLEFT", st.plate, "BOTTOMLEFT", off, 6)
+	st.sub:SetPoint("TOPRIGHT", st.plate, "TOPRIGHT", -12, -6)
+	st.pay:SetPoint("BOTTOMRIGHT", st.plate, "BOTTOMRIGHT", -12, 6)
+	st.kicker:SetText(t and (show.test and L["REHEARSAL"] or show.tip and L["PAID, WITH A TIP"] or L["NOW DEPARTING"]) or st.waiting and L["UP NEXT"] or L["THE RAMP IS CLEAR"])
+	local k = t and show.tip and GOLD or SOFT
+	st.kicker:SetTextColor(k[1], k[2], k[3])
+	st.name:SetText(t and show.name or st.waiting or L["Waiting for the next rider"])
+	st.sub:SetText(t and show.bio and show.bio.words or "")
+	st.sub:SetTextColor(c[1], c[2], c[3])
+	st.pay:SetText(t and t > GATE and show.copper and "+" .. NS.coins(show.copper) or "")
+	st.pay:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+end
+
+-- who comes out next: the one furthest along
+local STAGES = { summoning = 6, waiting = 5, joined = 4, invited = 3, queued = 2, arrived = 7 }
+local function upNext()
+	local best, most = nil, 0
+	for _, c in pairs(type(W.Drive) == "table" and type(W.Drive.customers) == "table" and W.Drive.customers or {}) do
+		local n = type(c) == "table" and not c.crewRide and STAGES[c.state] or 0
+		if n > most and type(c.name) == "string" then best, most = c, n end
+	end
+	return best and tostring(W.Full and W.Full(best.name) or best.name) or nil
+end
+function NS.walkoutLay(page, top, height)
+	if not st then build(page) st.draw = draw end
+	local wide = (page:GetWidth() or 420) - 20
+	st:ClearAllPoints()
+	st:SetPoint("TOPLEFT", page, "TOPLEFT", 10, -top)
+	st:SetSize(wide, math.max(90, math.min(height, wide * 0.72)))
+	st.waiting = upNext()
+	st:Show()
+end
+function NS.walkoutHide() if st then st:Hide() end end
+function NS.walkoutFrame() return st end
+end)()
+
+---------------------------------------------------------------------------
 -- (2.19.0) Traffic: the tablet's fourth app. The busiest places as little stations, read from Wuber's driver list (my realm
 --   only, as Wuber lists them): a green figure for each rider waiting in a driver's queue (D field 13), a gold one on the pad
 --   for each busy driver (summoning), and a beam when a ride lands: a driver's verified count going up, or my own fare.
@@ -5425,7 +5701,7 @@ W.Listen("DRIVE_STATE", function(c)
 	local u = type(DRv) == "table" and type(DRv.units) == "table" and c.key and DRv.units[c.key] or nil
 	if type(u) ~= "string" then u = unitOf(c.name) end
 	local md = loadModel(u)
-	if md then preload[W.Key(c.name)] = { m = md, at = GetTime() } end
+	if md then preload[W.Key(c.name)] = { m = md, at = GetTime(), bio = NS.riderBio(u) } end
 end)
 W.Listen("DRIVE_PAID", function(rider, copper, tipped, _, mine)
 	if not NS.ours(mine) or (tonumber(copper) or 0) <= 0 then return end
@@ -5441,6 +5717,11 @@ W.Listen("DRIVE_PAID", function(rider, copper, tipped, _, mine)
 		local DL = W.DriverList
 		for _, e in ipairs(type(DL) == "table" and call("PlaceSummary", DL.PlaceSummary) or {}) do
 			if type(e) == "table" and (e.mine or samePlace(e.place, here)) then name = placeName(e.place) break end
+		end
+		if NS.crewLead() then -- (2.55.0: the crew view has a stage for them)
+			NS.walkoutAdd({ name = type(rider) == "string" and tostring(W.Full and W.Full(rider) or rider) or "?", model = pm and pm.m, bio = pm and pm.bio, copper = tonumber(copper), tip = (tonumber(tipped) or 0) > 0 })
+			table.insert(recent, 1, { t = time() + 0, place = name, price = tonumber(copper), mine = true })
+			return
 		end
 		landed(name, tonumber(copper), 1, true, pm and pm.m or nil, type(rider) == "string" and (W.Short and W.Short(rider) or rider) or nil, (tonumber(tipped) or 0) > 0)
 	end
@@ -5826,7 +6107,20 @@ local function build()
 			if led then f.totals:SetText((L["%d in line · you landed %d in 10 min"]):format(waiting, inTen)) end
 			f.empty:SetText(led and NS.placesAway(NS.model) or L["No summon drivers heard on your realm yet"])
 			if f.npTip then f.npTip:SetShown(not WuberHudDB.npTipOff and f.platesOn() == false) end
-			f.empty:SetShown(#data == 0 or led ~= nil)
+			f.empty:SetShown(#data == 0)
+			local solo = led or NS.walkoutOn()
+			if solo then
+				data = {} -- (no rows: the stage has the room)
+				f.empty:SetShown(led ~= nil)
+				f.empty:ClearAllPoints()
+				f.empty:SetPoint("BOTTOM", f, "TOP", 0, -listTop + 8)
+				NS.walkoutLay(f, 32, listTop - 36 - (led and 34 or 8))
+				if led then f.totals:SetText((L["%d in line · you landed %d in 10 min"]):format(waiting, inTen)) end
+			else
+				NS.walkoutHide()
+				f.empty:ClearAllPoints()
+				f.empty:SetPoint("CENTER", 0, 40)
+			end
 			f.empty:SetWordWrap(true)
 			f.empty:SetWidth(W_ - 60)
 			for i, r in ipairs(rows) do
@@ -11279,6 +11573,7 @@ SlashCmdList["WUBERHUD"] = function(msg)
 	if arg == "share" then return NS.giftShare(rest) end
 	if arg == "scout" then return NS.scoutSet(rest) end
 	if arg == "crew" then return NS.crewSet(rest) end
+	if arg == "walkout" then return NS.walkoutTry() end
 	if arg == "focus" then
 		if rest:lower():find("^graphics") or rest:lower():find("^low") then return NS.focusLowSet() end
 		return NS.focus()

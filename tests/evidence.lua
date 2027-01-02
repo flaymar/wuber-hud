@@ -9,7 +9,7 @@ local function judge(now, prices, low, best)
 	w.db.priceShare = { Stormwind = { [w.env.date("%Y%m%d")] = day } }
 	local m = { place = "Stormwind", price = now, bestFrom = low or 10000, best = best or 15000, top = 15000 }
 	w.NS.judgePrice(m)
-	return m.best, m.evPick, m
+	return m.best, m.evPick, m, w
 end
 test("evidence: the price in between", function()
 	-- Bob, 2 January: 1 gold 25 got 1.23 times the share of 1 gold, 1 gold 50 about half
@@ -31,4 +31,12 @@ test("evidence: limits", function()
 	best = judge(10000, { [12500] = { 62, 250 } }) ok(best, "1 gold never measured: no error")
 	best = judge(10000, { [10000] = { 200, 1000 }, [12500] = { 62, 250, 1200 } }) eq(best, 10000, "under 45 minutes: not yet")
 	local _, _, m = judge(10000, {}) eq(m.evPick, nil, "nothing measured: nothing claimed")
+end)
+test("evidence: the button says when it's still a test", function()
+	local function label(rides, shares)
+		local _, _, m, w = judge(12500, { [10000] = { 200, 1000 }, [12500] = { rides, shares }, [15000] = { 26, 250 } })
+		return (w.NS.bestLabel(m))
+	end
+	ok(label(12, 48):find("^Testing .* 12 rides so far$"), "few rides: " .. tostring(label(12, 48)))
+	ok(label(62, 250):find("earns most here", 1, true), "plenty: " .. tostring(label(62, 250)))
 end)
