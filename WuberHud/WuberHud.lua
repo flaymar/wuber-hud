@@ -7861,6 +7861,55 @@ end)
 end)()
 
 ---------------------------------------------------------------------------
+-- (2.46.1) /wuhud debug drivers: how many drivers Wuber holds on this character, and how it came by them. Numbers only, no names; it
+-- reads, and asks nobody anything. Heard: the driver's own word, on the channel or by whisper. Second-hand (d.told): from another
+-- driver's list, which Wuber only collects while its window or a map with its pins is open, 60 at the most.
+---------------------------------------------------------------------------
+;(function()
+local function safe(fn, ...)
+	if type(fn) ~= "function" then return nil end
+	local ok, a = pcall(fn, ...)
+	return ok and a or nil
+end
+local function part(name) local m = safe(W.Mod, name) return type(m) == "table" and m or {} end
+function NS.driverCount()
+	local c = { all = 0, channel = 0, whisper = 0, told = 0, ranked = 0, here = 0, hereTold = 0, ages = { 0, 0, 0, 0 } }
+	local t, place = GetTime(), NS.model and NS.model.place
+	for key, d in pairs(type(W.drivers) == "table" and W.drivers or {}) do
+		if type(d) == "table" and key ~= W.myKey then
+			c.all = c.all + 1
+			if d.told then c.told = c.told + 1
+			elseif d.via == "CHANNEL" then c.channel = c.channel + 1
+			else c.whisper = c.whisper + 1 end
+			if type(d.rank) == "number" and not d.told then c.ranked = c.ranked + 1 end
+			if place and type(d.dest) == "string" and W.SamePlace and safe(W.SamePlace, d.dest, place) == true then
+				if d.told then c.hereTold = c.hereTold + 1 else c.here = c.here + 1 end
+			end
+			local age = t - (tonumber(d.heard) or 0)
+			local i = age <= 60 and 1 or age <= 300 and 2 or age <= 660 and 3 or 4
+			c.ages[i] = c.ages[i] + 1
+		end
+	end
+	c.place = place
+	c.looking = safe(W.UI and W.UI.IsShown) == true or safe(part("Net.Discovery").mapLooks) == true
+	return c
+end
+function NS.debugDrivers()
+	local c = NS.driverCount()
+	NS.say(("Wuber knows %d other drivers: %d heard on the channel, %d by whisper, %d second-hand."):format(c.all, c.channel, c.whisper, c.told))
+	NS.say(("Last heard: %d within a minute, %d within 5, %d within 11, %d longer ago. %d send a ride count."):format(c.ages[1], c.ages[2], c.ages[3], c.ages[4], c.ranked))
+	if c.place then NS.say(("At %s: %d heard, %d second-hand."):format(tostring(W.PlaceLabel and W.PlaceLabel(c.place) or c.place), c.here, c.hereTold)) end
+	NS.say("Wuber's window: " .. (c.looking and "open, so it is collecting second-hand lists." or "closed, so it collects no second-hand lists."))
+	local st = safe(W.ChannelSlots)
+	if type(st) == "table" then
+		local joined, names = 0, 0
+		for _, r in ipairs(type(st.plan) == "table" and st.plan or {}) do names = names + 1 if r.joined then joined = joined + 1 end end
+		NS.say(("Channel: %s, in %d of the %d it wants, speaking on number %s."):format(tostring(st.role or "not in use"), joined, names, tostring(st.place or "- (its own messages aren't coming back)")))
+	end
+end
+end)()
+
+---------------------------------------------------------------------------
 -- (2.44.0) Focus: everything but the tablet and Wuber's windows fades out, and back with the same button (the dock, /wuhud focus).
 -- Nothing is moved, hidden or saved: the game's whole interface (UIParent) is made see-through, and Wuber's frames, the HUD's and the
 -- few game windows a driver needs (KEEP: trades, questions, mail, bags, the game menu, tooltips) are told to ignore that. The world is
@@ -10365,6 +10414,10 @@ SlashCmdList["WUBERHUD"] = function(msg)
 	arg = arg:lower()
 	if arg == "menu" or arg == "options" or arg == "config" then return NS.hudMenu(true) end
 	if arg == "story" then return NS.story(rest) end
+	if arg == "debug" then
+		if rest:lower():find("^drivers") then return NS.debugDrivers() end
+		return NS.say("/wuhud debug drivers: how many drivers Wuber knows of here, and how it heard of them.")
+	end
 	if arg == "share" then return NS.giftShare(rest) end
 	if arg == "focus" then
 		if rest:lower():find("^graphics") or rest:lower():find("^low") then return NS.focusLowSet() end

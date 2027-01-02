@@ -1,5 +1,9 @@
 # Changelog
 
+## Wuber HUD 2.46.1 (not on CurseForge yet)
+
+- `/wuhud debug drivers` shows how many drivers Wuber knows of on your character, and how it heard of them
+
 ## Wuber HUD 2.46.0 (not on CurseForge yet)
 
 - Riders with Wuber Community Edition see "Free ride" beside your name on their favourites card when one is waiting with you
