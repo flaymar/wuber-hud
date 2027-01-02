@@ -2112,7 +2112,7 @@ local function tooltip(owner)
 	local t, s = earn.today, earn.shift
 	if t then pair(L["Today"], coins(t.copper) .. ", " .. t.rides .. L[" rides, "] .. duration((t.open or 0) * 60) .. L[" open"]) end
 	if s then pair(m.status == "OFF" and L["Last shift"] or L["This shift"], coins(s.copper) .. ", " .. s.rides .. L[" rides, "] .. duration(s.open) .. L[" open"]) end
-	local e = m.traffic
+	local e = not m.crew and m.traffic
 	if e then
 		pair(L["Drivers here"], e.open .. L[" open, "] .. e.busy .. L[" busy"] .. (e.mine and not m.crew and L[" (you included)"] or ""))
 		if e.lo then pair(L["Other open drivers' prices"], range(e.lo, e.hi)) end
@@ -2180,6 +2180,7 @@ function NS.placesText(owner) -- (2.45.2: all of it in words, for the plain look
 	tip:SetOwner(owner, "ANCHOR_RIGHT")
 	tip:ClearLines()
 	tip:AddLine(L["What one driver would make, by place"], 1, 1, 1)
+	if model.crew then tip:AddLine(NS.placesAway(model), 0.7, 0.7, 0.7, true) tip:Show() return end
 	NS.coverLine(tip)
 	local w = p.wanted
 	if w then
@@ -2366,6 +2367,7 @@ end
 
 -- True when the card shows; false where the text has to do (no design parts, or the plain look)
 function NS.placesCard(owner)
+	if model and model.crew then return false end -- (nothing to show here: the words say where)
 	if not (NS.theme and NS.theme() and NS.nine and NS.look and NS.look() ~= "plain") then return false end
 	if not frame then build() end
 	if owner_ ~= owner or not frame:IsShown() then
@@ -3107,7 +3109,7 @@ function NS.crewModel(m)
 	m.top = nil
 	m.crew.part = c.copper > 0 and c.mineCopper / c.copper or nil
 	m.crew.shift = c
-	m.crew.mood = (L["Riders book %s, who leads this crew: the share and the price are on that HUD. You took %d of the crew's %d rides this shift."]):format(m.crew.name, c.mine, c.rides)
+	m.crew.mood = (L["Riders book %s, who leads this crew: the share, the price and the other places are on that HUD. You took %d of the crew's %d rides this shift."]):format(m.crew.name, c.mine, c.rides)
 	m.lights[2] = { value = math.floor(c.mineCopper / 10000 + 0.5) .. L[" gold"], colour = c.mineCopper > 0 and GREEN or GREY, why = L["What riders paid to this character this shift."] }
 	local n = 0
 	for _, x in pairs(type(W.Drive) == "table" and type(W.Drive.customers) == "table" and W.Drive.customers or {}) do
@@ -3115,7 +3117,10 @@ function NS.crewModel(m)
 		if st == "queued" or st == "invited" or st == "joined" or st == "summoning" or st == "waiting" then n = n + 1 end
 	end
 	m.crew.line = n
+	-- (2.53.0) what other places earn rests on the drivers this window hears, far fewer than the leader's with a scout: not shown at all
+	m.places = { list = {}, secs = 0, off = true }
 end
+function NS.placesAway(m) return (L["Other places and the rides of other drivers are on %s's HUD, which hears more of them."]):format(m.crew.name) end
 -- Who in the crew was paid what this shift
 function NS.crewTip(tip, m)
 	local c = m.crew.shift
@@ -3189,7 +3194,7 @@ local function drawDash(f, m)
 	local e = m.traffic
 	ink(lines[2].value, e and (L["%d open, %d busy, %d waiting"]):format(e.open, e.busy, e.waiting) or L["nobody heard here"], NS.partial() and AMBER or e and WHITE or GREY)
 	ink(lines[3].value, m.asks .. L[" in the last hour"], m.asks > 0 and WHITE or GREY)
-	if crew then ink(lines[2].value, L["on the leader's HUD"], GREY) end
+	if crew then ink(lines[2].value, L["on the leader's HUD"], GREY) ink(lines[4].value, L["on the leader's HUD"], GREY) end
 	if crew then ink(lines[3].value, crew.line == 0 and L["nobody"] or crew.line .. (crew.line == 1 and L[" rider"] or L[" riders"]), crew.line > 0 and WHITE or GREY) end
 	local p = m.places
 	if p.better then
@@ -3666,6 +3671,7 @@ local function draw()
 		put(f.other.value, L["nowhere clearly better"], GREY)
 	end
 
+	if m.crew then for _, l in ipairs({ f.traffic, f.volume, f.other }) do put(l.value, L["on the leader's HUD"], GREY) end end
 	local label, act = bestLabel(m)
 	if m.boost then f.best.bg:SetColorTexture(0.6, 0.45, 0.08, 1) elseif act then f.best.bg:SetColorTexture(0.12, 0.42, 0.22, 1) else f.best.bg:SetColorTexture(0.2, 0.2, 0.22, 1) end
 	put(f.best.label, label, m.best and WHITE or GREY)
@@ -5792,6 +5798,14 @@ local function build()
 		if wait <= 0 then
 			wait = 1
 			data = places()
+			local led = NS.model and NS.model.crew -- (2.53.0: in a crew only my own place, and only what this window knows for sure)
+			if led then
+				local own = {}
+				for _, s in ipairs(data) do
+					if samePlace(NS.model.place, s.dest or s.name) and #own == 0 then s.waiting, s.busy, own[1] = led.line or 0, 0, s end
+				end
+				data = own
+			end
 			local W_, H = f:GetWidth(), f:GetHeight()
 			local listTop = H - 34 - RECENT * 16
 			local stationH = math.max(44, math.min(64, (listTop - 40) / STATIONS))
@@ -5800,15 +5814,19 @@ local function build()
 			keep()
 			local inTen, hour, now5, total5, totalRest = 0, {}, {}, 0, 0
 			for _, e in ipairs(recent) do
-				local age = time() - e.t
+				local age = led and not e.mine and 1e9 or time() - e.t
 				if age < 600 then inTen = inTen + 1 end
 				if age < WINDOW then now5[e.place], total5 = (now5[e.place] or 0) + 1, total5 + 1
 				elseif age < 3600 then hour[e.place], totalRest = (hour[e.place] or 0) + 1, totalRest + 1 end
 			end
-			head:SetText(L["Live traffic"] .. (NS.partial() and L["  |cffffbf40partial|r"] or NS.scouted and L["  |cff5ce673with scout|r"] or ""))
+			head:SetText(led and (L["%s's crew"]):format(led.name) or L["Live traffic"] .. (NS.partial() and L["  |cffffbf40partial|r"] or NS.scouted and L["  |cff5ce673with scout|r"] or ""))
 			f.totals:SetText((L["%d waiting · %d summoning · %s landed in 10 min"]):format(waiting, busy, NS.atLeast(inTen)))
+			if led then f.totals:SetText((L["%d in line · you landed %d in 10 min"]):format(waiting, inTen)) end
+			f.empty:SetText(led and NS.placesAway(NS.model) or L["No summon drivers heard on your realm yet"])
 			if f.npTip then f.npTip:SetShown(not WuberHudDB.npTipOff and f.platesOn() == false) end
-			f.empty:SetShown(#data == 0)
+			f.empty:SetShown(#data == 0 or led ~= nil)
+			f.empty:SetWordWrap(true)
+			f.empty:SetWidth(W_ - 60)
 			for i, r in ipairs(rows) do
 				local s = data[i]
 				r:SetShown(s ~= nil)
@@ -5821,7 +5839,7 @@ local function build()
 					do local pl, rl = r.pad:GetCenter(), r:GetLeft() pl, rl = tonumber(pl), tonumber(rl) if pl and rl and pl - rl > 150 then r.laneW = pl - rl - 22 end end
 					-- (2.28.2) its share of the pool now against its usual share
 					local heard = time() - watchFrom
-					local usual = heard >= WARMUP and totalRest > 0 and 100 * (tonumber(hour[s.name]) or 0) / totalRest or nil
+					local usual = not led and heard >= WARMUP and totalRest > 0 and 100 * (tonumber(hour[s.name]) or 0) / totalRest or nil
 					local share = usual and 100 * ((tonumber(now5[s.name]) or 0) + PRIOR * usual / 100) / (total5 + PRIOR) or nil
 					local gain = share and share - usual or nil
 					r.share, r.usual = share, usual
@@ -5843,9 +5861,9 @@ local function build()
 					r.name:SetText(s.name .. (s.me and L["  |cffb894ff(you)|r"] or ""))
 					r.badgeText = inferno and (L["INFERNO  +%d%%"]):format(math.floor(gain + 0.5)) or nil
 					local price = s.low and (s.low == s.high and NS.coins(s.low) or (NS.coins(s.low) .. " – " .. NS.coins(s.high))) or ""
-					local paceText = not share and L["  ·  warming up"] or (L["  ·  %d%% · usual %d%%"]):format(math.floor(share + 0.5), math.floor(usual + 0.5))
+					local paceText = led and "" or not share and L["  ·  warming up"] or (L["  ·  %d%% · usual %d%%"]):format(math.floor(share + 0.5), math.floor(usual + 0.5))
 					r.hit.s = s
-					r.info:SetText(("%s%s%s"):format(NS.trafficWords(s),
+					r.info:SetText(led and L["your crew"] or ("%s%s%s"):format(NS.trafficWords(s),
 						price ~= "" and ("  ·  " .. price) or "", paceText))
 					-- (2.29.1) the right-hand line never runs over the name or the INFERNO badge: it is cut short instead
 					r.badge:SetText(r.badgeText or "")
@@ -5866,8 +5884,13 @@ local function build()
 			end
 			f.lastHead:ClearAllPoints()
 			f.lastHead:SetPoint("TOPLEFT", 12, -listTop + 2)
+			local last = recent
+			if led then
+				last = {}
+				for _, e in ipairs(recent) do if e.mine and #last < RECENT then last[#last + 1] = e end end
+			end
 			for i, l in ipairs(list) do
-				local e = recent[i]
+				local e = last[i]
 				local y = -(listTop + 16 + (i - 1) * 16)
 				l.when:ClearAllPoints()
 				l.when:SetPoint("TOPLEFT", 12, y)
@@ -8461,7 +8484,7 @@ local look, apartAt, apart, noticed = -1000, -1000, 0, false
 
 local function other() local n = type(WuberHudDB) == "table" and WuberHudDB.scout return type(n) == "string" and n or nil end
 -- Open for riders, paused too, and not as a crew's clicker. (2.48.1: W.Drive.on is true on every character, riders as well)
-local function driving() return type(W.Drive) == "table" and W.Drive.on and dr("IsOpen") == true and dr("Role") ~= "helper" or false end
+local function driving() return type(W.Drive) == "table" and W.Drive.on and dr("IsOpen") == true and dr("Role") ~= "helper" and not NS.crewLead() or false end
 local function first(name) return W.Short and W.Short(name) or name end
 
 local function countApart()

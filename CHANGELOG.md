@@ -1,5 +1,9 @@
 # Changelog
 
+## Wuber HUD 2.53.0 (not on CurseForge yet)
+
+- Crew view: the map, Elsewhere and Traffic no longer show figures for other places. A crew window hears fewer drivers than the leader's, so they didn't match. They're on the leader's HUD
+
 ## Wuber HUD 2.52.2 (not on CurseForge yet)
 
 - Crew view: the driver list and Traffic point to the leader's HUD instead of saying nobody is there

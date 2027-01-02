@@ -76,7 +76,7 @@ test("crew view: the map and the style page", function()
 	local good, why = pcall(w.NS.radarDraw, w.NS.model) ok(good, "the map draws: " .. tostring(why))
 	ok(shows(w, "Part of the crew"), "what it's called there") local found, style
 	for _, f in ipairs(w.frames) do if type(f.text) == "string" then if f.text:find("^Riders book Portal Bob") then found = f.text end if f.text:find("^Portal Bob leads this crew") then style = true end end end
-	eq(found, "Riders book Portal Bob, who leads this crew: the share and the price are on that HUD. You took 2 of the crew's 3 rides this shift.", "and why") ok(style, "the style page says the steps wait")
+	eq(found, "Riders book Portal Bob, who leads this crew: the share, the price and the other places are on that HUD. You took 2 of the crew's 3 rides this shift.", "and why") ok(style, "the style page says the steps wait")
 	eq(#M.errors, 0, "no errors")
 end)
 test("crew view: What if, Traffic and the log", function()
@@ -93,4 +93,22 @@ test("crew view: the driver list", function()
 	eq(w.NS.listFoot(2, 0, 8), "More on Portal Bob's HUD", "a few heard: there are more") eq(w.NS.listFoot(20, 0, 8), "1 to 8 of 20, scroll for more", "a long list scrolls as always")
 	w.lead, w.beacon = nil, { dest = "Stormwind", price = 10000, state = "open" } M.run(8)
 	ok(shows(w, "No other drivers here"), "as before when I lead") ok(not shows(w, "on the leader's HUD"), "Traffic as well")
+end)
+test("crew view: no figures that aren't right", function()
+	local w = window(true)
+	w.W.drivers = { ["ann one"] = { name = "Ann One", dest = "Ironforge", price = 20000, state = "open", rank = 5, heard = M.clock } }
+	w.W.DriverList.PlaceSummary = function() return { { place = "Ironforge", drivers = 1, open = 1, busy = 0, waiting = 3, lo = 20000, hi = 20000 }, { place = "Stormwind", drivers = 1, open = 1, busy = 0, waiting = 7 } } end
+	w.NS.toggleRadar(true)
+	for i = 1, 30 do local d = w.W.drivers["ann one"] d.heard, d.rank = M.clock, d.rank + 1 M.run(40) end
+	local m = w.NS.model
+	eq(#m.places.list, 0, "no places") eq(m.places.better, nil, "nowhere named better") eq(m.places.here, nil, "nor a figure for mine")
+	local page = w.NS.trafficFrame() ok(page, "the Traffic page is there") page.scripts.OnUpdate(page, 2)
+	local function none(text) for _, f in ipairs(w.frames) do if f.shown and type(f.text) == "string" and f.text:find(text, 1, true) then return false, f.text end end return true end
+	ok(none("/driver"), "no figures on the map") ok(none("~"), "nor an estimate") ok(none("Ironforge"), "nor another place") ok(none("usual"), "nor a usual share")
+	ok(shows(w, "Portal Bob's crew"), "the page's name") ok(shows(w, "Other places and the rides of other drivers are on Portal Bob's HUD, which hears more of them."), "and where they are")
+	for _, f in ipairs(w.frames) do if f.scripts.OnEnter and f.shown then local good, why = pcall(f.scripts.OnEnter, f) ok(good, "hover: " .. tostring(why)) end end
+	w.lead, w.beacon = nil, { dest = "Stormwind", price = 10000, state = "open" }
+	for i = 1, 30 do local d = w.W.drivers["ann one"] d.heard, d.rank = M.clock, d.rank + 1 M.run(40) end -- (places are only measured while riders see me)
+	ok(#w.NS.model.places.list > 0, "measured again when I lead") page.scripts.OnUpdate(page, 2) ok(shows(w, "Ironforge"), "on the page too")
+	eq(#M.errors, 0, "no errors")
 end)
