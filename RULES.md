@@ -53,4 +53,4 @@ Listed so that they're decided on, not forgotten. Nothing may be added here with
 
 ## 5. Tests
 
-`lua tests/run.lua` (the check script runs it too) loads the real HUD in a very small stand-in for the game and tests what it decides and sends: price steps and the 10-minute settle, the ride count and free rides, the `!free` answer, sharing between two summoners, and the free-ride whisper. It doesn't test how anything looks. A bug that costs players gold gets a test before it's fixed.
+`lua tests/run.lua` (the check script runs it too) loads the real HUD in a very small stand-in for the game and tests what it decides and sends: price steps and the 10-minute settle, the ride count and free rides, the `!free` answer, sharing between two summoners, the free-ride whisper, and the scout. It doesn't test how anything looks. A bug that costs players gold gets a test before it's fixed.

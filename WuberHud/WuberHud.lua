@@ -750,6 +750,61 @@ local function isRival(key, d)
 	return not call("IsHidden", W.IsHidden, key)
 end
 
+-- (2.47.0) The drivers Wuber knows here, and with them those my scout hears (NS.scouted, further down; nil without one). Wuber's own table
+-- is never written to. A driver's own word goes before what others say of them, and mine before the scout's.
+function NS.drivers()
+	local more = NS.scouted
+	if not more then return W.drivers end
+	local out = {}
+	for key, d in pairs(more) do out[key] = d end
+	for key, d in pairs(W.drivers) do
+		if not (d.told and out[key] and not out[key].told) then out[key] = d end
+	end
+	return out
+end
+-- A ride count to go by: two sources may lag each other, so one a little behind the last count doesn't set it back (it would count twice).
+function NS.rankOf(last, d)
+	local n = d.rank
+	if NS.scouted and last and n < last.n and last.n - n <= 5 then return last.n end
+	return n
+end
+-- Wuber's summary of every place, with the scout's drivers added to copies of its rows. Wuber's own rows stay as they are.
+function NS.placeSummary()
+	local DL = W.DriverList
+	local sum = type(DL) == "table" and call("PlaceSummary", DL.PlaceSummary) or {}
+	local more = NS.scouted
+	if not more then return sum end
+	local old = NS.sumKept
+	if old and old.from == sum and old.more == more and GetTime() - old.at < 2 then return old.out end
+	local out, at = {}, {}
+	for i, e in ipairs(sum) do
+		local c = {}
+		for k, v in pairs(e) do c[k] = v end
+		out[i] = c
+	end
+	for key, d in pairs(more) do
+		if not W.drivers[key] and isRival(key, d) and d.state ~= "paused" then
+			local e = at[d.dest]
+			if not e then
+				for _, c in ipairs(out) do if samePlace(c.place, d.dest) then e = c break end end
+				if not e then
+					e = { place = d.dest, drivers = 0, open = 0, busy = 0, waiting = 0 }
+					out[#out + 1] = e
+				end
+				at[d.dest] = e
+			end
+			e[d.state] = (tonumber(e[d.state]) or 0) + 1
+			e.drivers = (tonumber(e.open) or 0) + (tonumber(e.busy) or 0)
+			if d.state == "open" and not d.told and d.price > 0 and not (W.MIN_PRICE and d.price < W.MIN_PRICE) then
+				if not e.lo or d.price < e.lo then e.lo = d.price end
+				if not e.hi or d.price > e.hi then e.hi = d.price end
+			end
+		end
+	end
+	NS.sumKept = { from = sum, more = more, at = GetTime(), out = out }
+	return out
+end
+
 -- A driver Wuber still lists who has gone quiet: not heard first-hand for INACTIVE s (d.heard: what Wuber's own list shows as
 -- "heard 12 min ago") AND whose ride count has not moved in that time either (Wuber passes counts on through other drivers, so
 -- a count that goes up means they are still driving even when not heard directly). A row first seen gets INACTIVE s of grace,
@@ -759,7 +814,7 @@ local moved = {} -- key -> { n = the last ride count, at = GetTime() it changed 
 -- (2.32.1) For the driver's light: seconds since their ride count last went up (and whether one was seen at all since the HUD first
 -- heard them), and seconds since Wuber last heard from them.
 function NS.driverSeen(key)
-	local t, mv, d = GetTime(), moved[key], W.drivers and W.drivers[key]
+	local t, mv, d = GetTime(), moved[key], W.drivers and (W.drivers[key] or NS.scouted and NS.scouted[key])
 	local heard = d and tonumber(d.heard)
 	return mv and t - mv.at or nil, mv and mv.ch or false, heard and heard <= t and t - heard or nil
 end
@@ -916,14 +971,14 @@ local function track(m, beacon)
 		end
 	end
 	local at = {}
-	for key, d in pairs(W.drivers) do
+	for key, d in pairs(NS.drivers()) do
 		local dest = d.dest
 		if type(dest) == "string" and type(d.rank) == "number" and not d.told then -- (their own word only)
 			if at[dest] == nil then at[dest] = samePlace(dest, m.place) end
 			if not at[dest] then
 				db.last[key] = nil -- (driving somewhere else: what they get there is no ride of this place)
 			elseif isRival(key, d) then
-				note(key, d.name, d.rank, d.state ~= "paused" and not inactiveFor(key, d)) -- (an inactive driver's time is no part of the fair share)
+				note(key, d.name, NS.rankOf(db.last[key], d), d.state ~= "paused" and not inactiveFor(key, d)) -- (an inactive driver's time is no part of the fair share)
 			end
 		end
 	end
@@ -1024,9 +1079,9 @@ local function trackPlaces(m, beacon)
 		db.last[key] = { n = n, at = t, place = place }
 	end
 	note(ME, placeOf(m.place), tonumber(dr("RankCount")) or 0, beacon.price or 0, true)
-	for key, d in pairs(W.drivers) do
+	for key, d in pairs(NS.drivers()) do
 		if type(d.rank) == "number" and not d.told and isRival(key, d) then
-			note(key, placeOf(d.dest), d.rank, tonumber(d.price) or 0, d.state ~= "paused")
+			note(key, placeOf(d.dest), NS.rankOf(db.last[key], d), tonumber(d.price) or 0, d.state ~= "paused")
 		end
 	end
 end
@@ -1041,7 +1096,7 @@ local function readWanted(m)
 	local served = {}
 	local mine = m.place and call("ZoneOf", zoneOf, m.place)
 	if mine then served[mine] = true end
-	for _, d in pairs(W.drivers) do
+	for _, d in pairs(NS.drivers()) do
 		if type(d.dest) == "string" and not d.told and d.state ~= "paused" then
 			local z = call("ZoneOf", zoneOf, d.dest)
 			if z then served[z] = true end
@@ -1136,7 +1191,7 @@ local function missing(place)
 	if not place then return out end
 	local Base = W.Mod("Net.Base")
 	local function add(key, name, addr, at, where)
-		if out[key] or W.drivers[key] or not name or not at or time() - at > KEEP or not samePlace(where, place) then return end
+		if out[key] or W.drivers[key] or (NS.scouted and NS.scouted[key]) or not name or not at or time() - at > KEEP or not samePlace(where, place) then return end
 		if key == W.myKey or dr("IsCrewKey", key) == true or call("IsHidden", W.IsHidden, key) then return end
 		local a = asks[key]
 		local row = { key = key, name = name, addr = addr or name, at = at, n = a and a.n or 0, asked = a and a.at,
@@ -1393,7 +1448,7 @@ end
 -- lists such a driver last and never lets their fare set the shared price (DL.Quiet), so neither does the HUD: standing 5.
 local function lowFare(key, d)
 	local DL = W.DriverList
-	if type(DL) == "table" and type(DL.Quiet) == "function" then
+	if type(DL) == "table" and type(DL.Quiet) == "function" and not d.scout then
 		local ok, q = pcall(DL.Quiet, key)
 		if ok then return q == true end
 	end
@@ -1405,7 +1460,7 @@ local function readRivals(place, mine)
 	if not place then return list, nil end
 	local at = {} -- (many drivers name the same place: each name is compared once)
 	local t = GetTime()
-	for key, d in pairs(W.drivers) do
+	for key, d in pairs(NS.drivers()) do
 		local dest = d.dest
 		if type(dest) == "string" and at[dest] == nil then at[dest] = samePlace(dest, place) end
 		if dest and at[dest] and isRival(key, d) then
@@ -1413,7 +1468,7 @@ local function readRivals(place, mine)
 			local quiet = inactiveFor(key, d) -- (minutes since heard, when inactive: listed last, left out of the top price)
 			if price > 0 then
 				list[#list + 1] = { key = key, name = W.ShowName(d.name or "?", "driver"), price = price, state = d.state, -- (2.27.2: first names again, as before 2.19.2)
-					rank = d.rank, avg = tonumber(d.avgSummon), told = d.told == true, quiet = quiet,
+					rank = d.rank, avg = tonumber(d.avgSummon), told = d.told == true, scout = d.scout, quiet = quiet,
 					standing = lowFare(key, d) and 5 or call("VigStanding", W.VigStanding, d) or 4 }
 				if d.state ~= "paused" and not quiet and list[#list].standing ~= 5 and (not lowest or price < lowest) then lowest = price end
 			end
@@ -1462,9 +1517,8 @@ local function readDemand(m)
 end
 
 local function readTraffic(m)
-	local DL = W.DriverList
-	if not (m.place and DL) then return end
-	for _, e in ipairs(call("PlaceSummary", DL.PlaceSummary) or {}) do
+	if not (m.place and W.DriverList) then return end
+	for _, e in ipairs(NS.placeSummary()) do
 		if e.mine or samePlace(e.place, m.place) then
 			m.traffic = e
 			if samePlace(e.place, m.place) then return end
@@ -1914,6 +1968,7 @@ local function tooltip(owner)
 		pair("Drivers here", e.open .. " open, " .. e.busy .. " busy" .. (e.mine and " (you included)" or ""))
 		if e.lo then pair("Other open drivers' prices", range(e.lo, e.hi)) end
 	end
+	NS.coverLine(tip)
 	pair("Riders who asked you, last hour", tostring(m.asks or 0))
 	if m.places.here and m.places.secs >= 300 then pair("Rides an hour here, all drivers", tostring(math.floor(m.places.here.rides + 0.5))) end
 	pair("Riders with a bounty here", (m.riders or 0) .. (m.bLow and (", " .. range(m.bLow, m.bHigh)) or ""))
@@ -1958,6 +2013,7 @@ local function shareTip(owner)
 			end
 		end
 	end
+	NS.coverLine(tip)
 	tip:AddLine(" ")
 	tip:AddLine("Counts app rides that both sides' Wuber confirmed, one per rider a day, for you and for them alike. Rides from plain whispers are in nobody's count, and a few drivers send none. Theirs can arrive 5 minutes late or more, and those of a driver Wuber lost sight of are added when they are back.", 0.7, 0.7, 0.7, true)
 	tip:Show()
@@ -1974,6 +2030,7 @@ function NS.placesText(owner) -- (2.45.2: all of it in words, for the plain look
 	tip:SetOwner(owner, "ANCHOR_RIGHT")
 	tip:ClearLines()
 	tip:AddLine("What one driver would make, by place", 1, 1, 1)
+	NS.coverLine(tip)
 	local w = p.wanted
 	if w then
 		tip:AddLine(("Wanted: %s. %d %s offering %s%s, and no driver anywhere in that zone."):format(tostring(W.PlaceLabel(w.place)),
@@ -2064,6 +2121,9 @@ local function build()
 	frame.unsure = fs("caption", "LEFT", "medium", SOFT)
 	frame.unsure:SetWordWrap(true)
 	frame.unsure:SetWidth(WIDE - PAD_ * 2)
+	frame.cover = fs("caption", "LEFT", "medium", AMBER)
+	frame.cover:SetWordWrap(true)
+	frame.cover:SetWidth(WIDE - PAD_ * 2)
 	frame.foot = fs("caption", "LEFT", "medium", { 0.48, 0.45, 0.57 })
 	frame.foot:SetText("An estimate from the last hour. Hold Shift for more.")
 	frame:SetScript("OnUpdate", function(_, dt)
@@ -2140,6 +2200,14 @@ function draw()
 		frame.unsure:ClearAllPoints()
 		frame.unsure:SetPoint("TOPLEFT", PAD_, y)
 		y = y - (frame.unsure:GetStringHeight() or 12) - 6
+	end
+	local cover, tint = NS.coverage()
+	frame.cover:SetShown(cover ~= nil)
+	if cover then
+		NS.put(frame.cover, cover, tint)
+		frame.cover:ClearAllPoints()
+		frame.cover:SetPoint("TOPLEFT", PAD_, y)
+		y = y - (frame.cover:GetStringHeight() or 24) - 6
 	end
 	frame.foot:ClearAllPoints()
 	frame.foot:SetPoint("TOPLEFT", PAD_, y)
@@ -2663,6 +2731,7 @@ function NS.driverLight(r, d)
 			GameTooltip:AddLine(x.name or "?", 1, 1, 1)
 			GameTooltip:AddLine(head, c[1] / 255, c[2] / 255, c[3] / 255)
 			GameTooltip:AddLine(words, 0.8, 0.8, 0.8, true)
+			if x.scout then GameTooltip:AddLine("Seen by your scout, not by this character.", 0.6, 0.6, 0.65, true) end
 			if x.told then GameTooltip:AddLine("~ before the price: passed on by other drivers, not heard from them.", 0.6, 0.6, 0.65, true) end
 			-- (2.32.1) when they last got a ride, and when Wuber last heard them
 			if NS.driverSeen and x.key then
@@ -2780,7 +2849,7 @@ local function drawDash(f, m)
 	local L = f.info.lines
 	ink(L[1].value, (m.price and coins(m.price) or "-") .. (m.status == "OPEN" and not m.listed and " (not listed)" or ""), m.listed and WHITE or GREY)
 	local e = m.traffic
-	ink(L[2].value, e and ("%d open, %d busy, %d waiting"):format(e.open, e.busy, e.waiting) or "nobody heard here", e and WHITE or GREY)
+	ink(L[2].value, e and ("%d open, %d busy, %d waiting"):format(e.open, e.busy, e.waiting) or "nobody heard here", NS.partial() and AMBER or e and WHITE or GREY)
 	ink(L[3].value, m.asks .. " in the last hour", m.asks > 0 and WHITE or GREY)
 	local p = m.places
 	if p.better then
@@ -3215,7 +3284,7 @@ local function draw()
 	put(f.price.value, m.price and coins(m.price) or "-", m.listed and WHITE or GREY)
 	local e = m.traffic
 	if e then
-		put(f.traffic.value, ("%d open, %d busy, %d waiting"):format(e.open, e.busy, e.waiting), WHITE)
+		put(f.traffic.value, ("%d open, %d busy, %d waiting"):format(e.open, e.busy, e.waiting), NS.partial() and AMBER or WHITE)
 	else
 		put(f.traffic.value, "nobody heard here", GREY)
 	end
@@ -3690,7 +3759,7 @@ local function judge(m)
 	elseif ratio >= 1.3 and #mine >= 2 then state, why = "fire", "More than your fair share of the rides here. Visible, ready and well priced."
 	elseif ratio >= .7 then state, why = "good", "About your fair share of the rides here."
 	else
-		local d = top and W.drivers[top]
+		local d = top and NS.drivers()[top]
 		state, why = "slow", (top and (W.ShowName(d and d.name or top, "driver") .. " got " .. topN .. " of the last " .. all .. " rides here. ") or "")
 			.. "Check the price button and the list for who is cheaper."
 	end
@@ -5016,8 +5085,7 @@ end)
 -- one entry for every name of a place, as Wuber groups them); only the landings are the HUD's, from each driver's count.
 local function places()
 	local out, byName = {}, {}
-	local DL = W.DriverList
-	local sum = type(DL) == "table" and call("PlaceSummary", DL.PlaceSummary) or nil
+	local sum = NS.placeSummary()
 	for _, e in ipairs(type(sum) == "table" and sum or {}) do
 		if type(e) == "table" and e.place and (tonumber(e.drivers) or 0) > 0 then
 			local s = { name = placeName(e.place), dest = e.place, drivers = tonumber(e.drivers) or 0, open = tonumber(e.open) or 0,
@@ -5029,13 +5097,13 @@ local function places()
 		for _, s in ipairs(out) do if samePlace(dest, s.dest) then return s.name end end
 		return placeName(dest)
 	end
-	for key, d in pairs(W.drivers or {}) do
+	for key, d in pairs(W.drivers and NS.drivers() or {}) do
 		if isRival(key, d) and type(d.dest) == "string" and d.dest ~= "" then
 			local r = tonumber(d.rank)
 			if r then
 				local was = ranks[key]
 				if was and r > was and r - was <= 6 then landed(stationOf(d.dest), tonumber(d.price), r - was) end
-				ranks[key] = r
+				if not (NS.scouted and was and r < was and was - r <= 5) then ranks[key] = r end
 			end
 		end
 	end
@@ -5336,6 +5404,7 @@ local function build()
 				if age < WINDOW then now5[e.place], total5 = (now5[e.place] or 0) + 1, total5 + 1
 				elseif age < 3600 then hour[e.place], totalRest = (hour[e.place] or 0) + 1, totalRest + 1 end
 			end
+			head:SetText("Live traffic" .. (NS.partial() and "  |cffffbf40partial|r" or NS.scouted and "  |cff5ce673with scout|r" or ""))
 			f.totals:SetText(("%d waiting · %d summoning · %d landed in 10 min"):format(waiting, busy, inTen))
 			if f.npTip then f.npTip:SetShown(not WuberHudDB.npTipOff and f.platesOn() == false) end
 			f.empty:SetShown(#data == 0)
@@ -7900,6 +7969,9 @@ function NS.debugDrivers()
 	NS.say(("Wuber knows %d other drivers: %d heard on the channel, %d by whisper, %d second-hand."):format(c.all, c.channel, c.whisper, c.told))
 	NS.say(("Last heard: %d within a minute, %d within 5, %d within 11, %d longer ago. %d send a ride count."):format(c.ages[1], c.ages[2], c.ages[3], c.ages[4], c.ranked))
 	if c.place then NS.say(("At %s: %d heard, %d second-hand."):format(tostring(W.PlaceLabel and W.PlaceLabel(c.place) or c.place), c.here, c.hereTold)) end
+	local more = 0
+	for key in pairs(NS.scouted or {}) do if not W.drivers[key] then more = more + 1 end end
+	NS.say("Scout: " .. (NS.scoutStatus()) .. (NS.scouted and (" " .. more .. " drivers only your scout knows.") or ""))
 	NS.say("Wuber's window: " .. (c.looking and "open, so it is collecting second-hand lists." or "closed, so it collects no second-hand lists."))
 	local st = safe(W.ChannelSlots)
 	if type(st) == "table" then
@@ -7924,6 +7996,268 @@ function NS.debugDrivers()
 			tonumber(sk.refused) or 0, tonumber(sk.lock) or 0, tonumber(sk.silent) or 0, tostring(cs.limit or "?")))
 	end
 end
+end)()
+
+---------------------------------------------------------------------------
+-- (2.47.0) How much of the market this character hears. Drivers are spread over several of Wuber's channels, and a driver only hears the
+-- ones on their own, so shares, prices and Elsewhere can rest on a few of them.
+--   NS.partial(): true when drivers say they speak on other channels than mine (APART at least, and a quarter of those who say) and no
+--   scout makes up for it. Held for HOLD s, so it doesn't flicker.
+-- The scout: another character of your own, logged in and not driving, tells this one which drivers it hears (WuberHudDB.scout = the other
+-- one's full name, set on both; /wuhud scout). Off until you set it. Hidden whispers between those two alone, on the prefix WuberHUD:
+--     SCOUT~1~want~n~place     driver to scout, once a minute while in driver mode; n: how many it has now
+--     SCOUT~1~live~n~open      scout to driver, every 45 s; open: 1 while Wuber's window is open there
+--     SCOUT~1~rows~row~row     scout to driver: name;place;price;state;rides;flags. A change at once, the rest every RESEND s.
+--   flags: t passed on by others (not their own word), h WUBER HOUR, q not heard for 5 minutes. State x: gone.
+--   At most one message every 2 s. Nothing is asked of other players, nothing goes on Wuber's channels, and nothing is saved.
+---------------------------------------------------------------------------
+;(function()
+local K = { PREFIX = "WuberHUD", APART = 3, PART = 0.25, HOLD = 180, ASK = 60, LIVE = 45, SILENT = 150, RESEND = 300, KEEP = 700, MOST = 400 }
+local LETTER, STATE = { open = "o", busy = "b", paused = "p" }, { o = "open", b = "busy", p = "paused" }
+local askAt, heardAt, windowOpen, sentAt, awayTill = -1000, nil, nil, -1000, -1000 -- the driver's side (the last two: both)
+local wantedAt, liveAt, fullAt, place, sent = nil, -1000, -1000, nil, {} -- the scout's side
+local look, apartAt, apart, noticed = -1000, -1000, 0, false
+
+local function other() local n = type(WuberHudDB) == "table" and WuberHudDB.scout return type(n) == "string" and n or nil end
+local function driving() return type(W.Drive) == "table" and W.Drive.on and true or false end
+local function first(name) return W.Short and W.Short(name) or name end
+
+local function countApart()
+	local ok, part = pcall(W.Mod, "Net.ChannelSlots")
+	local okS, st = pcall(W.ChannelSlots)
+	if not (ok and okS and type(part) == "table" and type(part.named) == "function" and type(st) == "table" and tonumber(st.place)) then return 0 end
+	local okN, counts = pcall(part.named)
+	local away, all = 0, 0
+	for i, n in pairs(okN and type(counts) == "table" and counts or {}) do
+		if type(i) == "number" and type(n) == "number" then
+			all = all + n
+			if i ~= st.place then away = away + n end
+		end
+	end
+	return away >= K.APART and away >= all * K.PART and away or 0
+end
+function NS.partial()
+	if not driving() or NS.scouted then return false end
+	local t = GetTime()
+	if t - look >= 5 then
+		look = t
+		local n = countApart()
+		if n > 0 then apart, apartAt = n, t end
+	end
+	return t - apartAt < K.HOLD
+end
+-- What to say of it, and the colour; nil when there's nothing to say
+function NS.coverage()
+	if not driving() then return nil end
+	local to = other()
+	if NS.scouted then
+		if windowOpen == false then return ("Open Wuber's window on your scout %s, so it hears more drivers."):format(first(to)), AMBER end
+		local more = 0
+		for key in pairs(NS.scouted) do if not W.drivers[key] then more = more + 1 end end
+		return ("With your scout %s: %d more driver%s."):format(first(to), more, more == 1 and "" or "s"), GREEN
+	end
+	local quiet = to and ("Your scout %s isn't answering."):format(first(to))
+	if NS.partial() then
+		return ("Only some drivers: at least %d speak on channels you can't hear, so these figures can be off."):format(apart) .. (quiet and " " .. quiet or ""), AMBER
+	end
+	if quiet then return quiet, AMBER end
+	return nil
+end
+function NS.coverLine(tip)
+	local words, c = NS.coverage()
+	if words then tip:AddLine(words, c[1], c[2], c[3], true) end
+end
+
+local function send(text)
+	local CI, to = C_ChatInfo, other()
+	if not to or #text > 250 or type(CI) ~= "table" or type(CI.SendAddonMessage) ~= "function" then return false end
+	sentAt = GetTime()
+	local ok, got = pcall(CI.SendAddonMessage, K.PREFIX, text, "WHISPER", to)
+	return ok and got ~= false and (type(got) ~= "number" or got == 0)
+end
+local function word(v, most) return (tostring(v or ""):gsub("[~;|%c]", " "):sub(1, most)) end
+
+-- The scout: what it has to tell, the drivers at my driver's place first, then those heard first-hand, then the longest waiting
+local function tell()
+	local t, due, now = GetTime(), {}, {}
+	local them = W.Key(other())
+	for key, d in pairs(W.drivers) do
+		if key ~= them and isRival(key, d) and type(d.name) == "string" and type(d.dest) == "string" and W.Key(d.name) == key then
+			local told = d.told == true
+			local heard = tonumber(d.heard)
+			local row = table.concat({ word(d.name, 60), word(d.dest, 60), ("%d"):format(tonumber(d.price) or 0), LETTER[d.state],
+				not told and type(d.rank) == "number" and ("%d"):format(d.rank) or "",
+				(told and "t" or "") .. (d.wuberHour == true and "h" or "") .. (heard and t - heard > 300 and "q" or "") }, ";")
+			now[key] = true
+			local was = sent[key]
+			if not was or was.row ~= row or t - was.at > K.RESEND then
+				due[#due + 1] = { key = key, row = row, at = was and was.at or 0, top = (place and samePlace(d.dest, place) and 2 or 0) + (told and 0 or 1) }
+			end
+		end
+	end
+	for key, was in pairs(sent) do
+		if not now[key] then due[#due + 1] = { key = key, row = was.row:match("^[^;]*") .. ";;0;x;;", gone = true, at = was.at, top = 1 } end
+	end
+	table.sort(due, function(a, b)
+		if a.top ~= b.top then return a.top > b.top end
+		if a.at ~= b.at then return a.at < b.at end
+		return a.key < b.key
+	end)
+	local text, n = "SCOUT~1~rows", 0
+	for _, e in ipairs(due) do
+		if #text + 1 + #e.row > 250 then break end
+		text, n = text .. "~" .. e.row, n + 1
+	end
+	if n == 0 or not send(text) then return end -- (held back by the game: the same again next time)
+	for i = 1, n do
+		local e = due[i]
+		sent[e.key] = not e.gone and { row = e.row, at = t } or nil
+	end
+end
+
+local function take(row)
+	local p = {}
+	for field in (row .. ";"):gmatch("([^;]*);") do p[#p + 1] = field end
+	local key = p[1] and p[1] ~= "" and W.Key(p[1])
+	if not key or key == W.myKey or #p < 6 then return end
+	local state, price, rank = STATE[p[4]], tonumber(p[3]), tonumber(p[5])
+	if p[4] == "x" or not state or not price or price < 0 or p[2] == "" then NS.scouted[key] = nil return end
+	local n = 0
+	for _ in pairs(NS.scouted) do n = n + 1 end
+	if n >= K.MOST and not NS.scouted[key] then return end
+	local t, told, quiet = GetTime(), p[6]:find("t") ~= nil, p[6]:find("q") ~= nil
+	NS.scouted[key] = { key = key, name = p[1], dest = p[2], price = price, state = state, rank = not told and rank or nil, told = told or nil,
+		wuberHour = p[6]:find("h") ~= nil or nil, quietRow = quiet or nil, heard = quiet and t - 330 or t, at = t, scout = true }
+end
+local function forget() NS.scouted, heardAt, windowOpen, askAt = nil, nil, nil, -1000 end
+
+local function heard(text)
+	local p = {}
+	for field in (text .. "~"):gmatch("([^~]*)~") do p[#p + 1] = field end
+	if p[1] ~= "SCOUT" or p[2] ~= "1" then return end
+	awayTill = -1000
+	if p[3] == "want" then
+		if driving() then return end
+		local t, have, n = GetTime(), tonumber(p[4]) or 0, 0
+		for _ in pairs(sent) do n = n + 1 end
+		-- it has lost what I told it (a /reload there, a long break): all of it again
+		if not wantedAt or t - wantedAt > K.SILENT or (have < n / 2 and t - fullAt > 50) then sent, fullAt, liveAt = {}, t, -1000 end
+		wantedAt, place = t, p[5] ~= "" and p[5] or nil
+		return
+	end
+	if not driving() then return end
+	NS.scouted = NS.scouted or {}
+	heardAt = GetTime()
+	if p[3] == "live" then windowOpen = p[5] == "1"
+	elseif p[3] == "rows" then for i = 4, #p do take(p[i]) end end
+	if not noticed then
+		noticed = true
+		NS.say("Your scout " .. first(other()) .. " is connected.")
+	end
+end
+
+local function tick()
+	local to, t = other(), GetTime()
+	if driving() then
+		wantedAt = nil
+		if NS.partial() and not noticed and not to and NS.model and NS.model.status == "OPEN" then
+			noticed = true
+			NS.say(NS.coverage() .. " Another character of yours can listen for you: /wuhud scout")
+		end
+		if not to then return end
+		if heardAt and t - heardAt > K.SILENT then NS.scouted, heardAt, windowOpen = nil, nil, nil end
+		local n = 0
+		for key, d in pairs(NS.scouted or {}) do
+			if t - d.at > K.KEEP then NS.scouted[key] = nil
+			else
+				n = n + 1
+				if not d.quietRow then d.heard = t end -- (the scout says so when it stops hearing them)
+			end
+		end
+		if t - askAt >= K.ASK and t >= awayTill then
+			if send(("SCOUT~1~want~%d~%s"):format(n, word(NS.model and NS.model.place, 60))) then askAt = t end
+		end
+		return
+	end
+	if NS.scouted or heardAt then forget() end
+	if not to or not wantedAt or t < awayTill then return end
+	if t - wantedAt > K.SILENT then wantedAt = nil return end
+	if t - liveAt >= K.LIVE then
+		local c = NS.driverCount()
+		if send(("SCOUT~1~live~%d~%d"):format(c.all, c.looking and 1 or 0)) then liveAt = t end
+		return
+	end
+	tell()
+end
+
+local function notFound(text) -- "No player named X ..." about the other one, just after I sent: kept out of chat, and quiet for a while
+	text = W.Plain(text)
+	local fmt, to = ERR_CHAT_PLAYER_NOT_FOUND_S, other()
+	if type(text) ~= "string" or type(fmt) ~= "string" or not to or GetTime() - sentAt > 10 then return false end
+	local name = text:match("^" .. fmt:gsub("%%%d?%$?s", "\1"):gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):gsub("\1", "(.+)") .. "$")
+	return name ~= nil and W.Key(name) == W.Key(to)
+end
+
+-- How it stands, in words
+function NS.scoutStatus()
+	local to = other()
+	if not to then return "off." end
+	if driving() then
+		if NS.scouted then return to .. " is telling this character which drivers it hears" .. (windowOpen == false and ", but Wuber's window is closed there. Open it so it hears more." or ".") end
+		return to .. " isn't answering yet. Is it online, not driving, and set to this character?"
+	end
+	return wantedAt and ("telling " .. to .. " which drivers it hears here.") or ("ready. " .. to .. " hasn't asked yet: it does while driving.")
+end
+function NS.scoutSet(name)
+	name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	local mine = tostring((W.Full and W.Me and W.Full(W.Me())) or "this one's name")
+	if name == "" then
+		NS.say("Scout: " .. NS.scoutStatus())
+		if not other() then NS.say("/wuhud scout Name Surname, on both your driver and the character that listens for it. Keep that one logged in, not driving, with Wuber's window open. /wuhud scout off stops it.") end
+		return
+	end
+	if name:lower() == "off" then
+		WuberHudDB.scout, wantedAt, sent = nil, nil, {}
+		forget()
+		return NS.say("Scout off on this character.")
+	end
+	local k = W.Key(name)
+	if not k or not name:find("%S+[%s%-]+%S+") or name:find("[~;|%c]") then return NS.say("That needs the full name, first name and surname.") end
+	if k == W.myKey then return NS.say("That's this character. Use the name of your other one.") end
+	WuberHudDB.scout, wantedAt, sent, noticed, awayTill = name, nil, {}, false, -1000
+	forget()
+	NS.say("Scouting is set up with " .. name .. ". On that character, type: /wuhud scout " .. mine)
+	NS.say("Whichever of the two is driving gets the list. Keep the other one logged in, with Wuber's window open.")
+	return true
+end
+
+local f = CreateFrame("Frame")
+f:RegisterEvent("PLAYER_LOGIN")
+f:SetScript("OnEvent", function(_, event, a, b, c, d)
+	if event == "PLAYER_LOGIN" then
+		if type(C_ChatInfo) == "table" and type(C_ChatInfo.RegisterAddonMessagePrefix) == "function" then pcall(C_ChatInfo.RegisterAddonMessagePrefix, K.PREFIX) end
+		f:RegisterEvent("CHAT_MSG_ADDON")
+		f:RegisterEvent("CHAT_MSG_SYSTEM")
+		local add = (type(ChatFrameUtil) == "table" and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
+		if type(add) == "function" then
+			add("CHAT_MSG_SYSTEM", function(_, _, text)
+				local ok, hide = pcall(notFound, text)
+				return ok and hide or false
+			end)
+		end
+		C_Timer.NewTicker(2, function() pcall(tick) end)
+		return
+	end
+	if not other() then return end
+	if event == "CHAT_MSG_SYSTEM" then
+		local ok, gone = pcall(notFound, a)
+		if ok and gone then awayTill, wantedAt = GetTime() + 60, nil end
+		return
+	end
+	a, b, c, d = W.Plain(a), W.Plain(b), W.Plain(c), W.Plain(d)
+	if a ~= K.PREFIX or c ~= "WHISPER" or type(b) ~= "string" or type(d) ~= "string" then return end
+	if W.Key(d) == W.Key(other()) then pcall(heard, b) end -- (only my own other character)
+end)
 end)()
 
 ---------------------------------------------------------------------------
@@ -10436,6 +10770,7 @@ SlashCmdList["WUBERHUD"] = function(msg)
 		return NS.say("/wuhud debug drivers: how many drivers Wuber knows of here, and how it heard of them.")
 	end
 	if arg == "share" then return NS.giftShare(rest) end
+	if arg == "scout" then return NS.scoutSet(rest) end
 	if arg == "focus" then
 		if rest:lower():find("^graphics") or rest:lower():find("^low") then return NS.focusLowSet() end
 		return NS.focus()
@@ -10559,7 +10894,7 @@ SlashCmdList["WUBERHUD"] = function(msg)
 		NS.placeLog(hud)
 		if NS.reset then NS.reset() end
 	else
-		say("/wuhud menu: the settings menu (or click the icon on your minimap). /wuhud shows or hides it for now. /wuhud auto: only while driving. /wuhud on: always. /wuhud off: never. /wuhud chat: your whispers beside it. /wuhud log: the log beside it (/wuhud log side right, left, top, bottom or auto; /wuhud radar side ... for the map). /wuhud solo 3g: the price for when you are the only driver. /wuhud focus: only the tablet and Wuber on screen, and back (/wuhud focus graphics: with low graphics meanwhile, or not). /wuhud share Name Surname: one free ride count with your other summoner. /wuhud step exact or 25: the price button's exact price, or round 25 silver steps. /wuhud look dash, glass or plain: how it looks. /wuhud tablet: the main window (HUD plus map, log and chats in one). /wuhud story: your last shift story again (demo, off, on, music off). /wuhud size 150: bigger (70 to 200). /wuhud reset: back to its first place and size." .. (NS.pair and " With the Companion: /wuhud send Name Surname on the driver, /wuhud watch Name Surname on the other; /wuhud history, /wuhud demo, /wuhud calm and /wuhud ping (the sound when your summoner needs a click) there; /wuhud companion opens its menu." or " The view on another account and the history are in the Wuber HUD Companion add-on."))
+		say("/wuhud menu: the settings menu (or click the icon on your minimap). /wuhud shows or hides it for now. /wuhud auto: only while driving. /wuhud on: always. /wuhud off: never. /wuhud chat: your whispers beside it. /wuhud log: the log beside it (/wuhud log side right, left, top, bottom or auto; /wuhud radar side ... for the map). /wuhud solo 3g: the price for when you are the only driver. /wuhud focus: only the tablet and Wuber on screen, and back (/wuhud focus graphics: with low graphics meanwhile, or not). /wuhud share Name Surname: one free ride count with your other summoner. /wuhud scout Name Surname: let another character of yours listen for drivers too. /wuhud step exact or 25: the price button's exact price, or round 25 silver steps. /wuhud look dash, glass or plain: how it looks. /wuhud tablet: the main window (HUD plus map, log and chats in one). /wuhud story: your last shift story again (demo, off, on, music off). /wuhud size 150: bigger (70 to 200). /wuhud reset: back to its first place and size." .. (NS.pair and " With the Companion: /wuhud send Name Surname on the driver, /wuhud watch Name Surname on the other; /wuhud history, /wuhud demo, /wuhud calm and /wuhud ping (the sound when your summoner needs a click) there; /wuhud companion opens its menu." or " The view on another account and the history are in the Wuber HUD Companion add-on."))
 		return
 	end
 	refresh()

@@ -1,5 +1,10 @@
 # Changelog
 
+## Wuber HUD 2.47.0 (not on CurseForge yet)
+
+- The HUD warns you when it can only hear some of the drivers, because others are on channels you're not on. Look for amber figures, or "partial" in Traffic
+- New: a scout. Another character of yours can listen for drivers and pass what it hears to your driver, so your share, prices, Traffic and Elsewhere cover far more of the market. Type `/wuhud scout Name Surname` on both characters. Off until you set it
+
 ## Wuber HUD 2.46.2 (not on CurseForge yet)
 
 - `/wuhud debug drivers` shows how many drivers Wuber knows of on your character, how it heard of them, and which channel they speak on
