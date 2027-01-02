@@ -1404,6 +1404,36 @@ local function freeLight(m)
 	return out
 end
 
+-- (2.51.0) The Soul Shards of everybody in my crew who can summon: me, and the Warlocks in Wuber's own order of summoning who are online.
+-- Their counts are what their Wuber tells the crew anyway. Returns the total, { { name, n (nil: not known) } }, and whether one isn't known;
+-- nil when nobody here is a Warlock.
+function NS.crewShards()
+	local DR = W.Drive
+	if type(DR) ~= "table" then return nil end
+	local total, list, unknown, done = 0, {}, false, {}
+	local function add(name, n)
+		n = tonumber(n)
+		if n and n < 0 then n = nil end
+		list[#list + 1] = { name = tostring(W.Full and W.Full(name) or name), n = n }
+		if n then total = total + n else unknown = true end
+	end
+	if dr("IsWarlock") == true and dr("CantSummon", W.myKey) ~= true then
+		done[W.myKey or ""] = true
+		add(W.Me and W.Me() or "?", dr("Shards"))
+	end
+	local order = dr("CastOrder")
+	for _, k in ipairs(type(order) == "table" and order or {}) do
+		local unit = type(DR.units) == "table" and DR.units[k] or nil
+		if type(k) == "string" and not done[k] and k ~= W.myKey and not (unit and dr("Online", unit) == false) then
+			done[k] = true
+			local peer = type(DR.peers) == "table" and DR.peers[k] or nil
+			add(type(peer) == "table" and peer.name or k, type(peer) == "table" and dr("SummonerHasApp", k) and peer.shards or nil)
+		end
+	end
+	if #list == 0 then return nil end
+	return total, list, unknown
+end
+
 -- READY: whether I can take a rider now.
 local AUTO_WHY = {
 	crew = { L["CLICKERS"], L["Two clickers must be online in your group."] },
@@ -1432,8 +1462,8 @@ local function readyLight(m, beacon)
 		return light(m.share.turnedNow .. L[" MISSED"], RED, L["Wuber turned riders away in the last few minutes (paused, full, or an old price)."])
 	end
 	if beacon.seats == 0 then return light(L["FULL"], AMBER, L["Your group is full."]) end
-	local shards = dr("IsWarlock") == true and dr("Shards") or nil
-	if shards and shards <= SHARDS_LOW then return light(shards .. (shards == 1 and L[" SHARD"] or L[" SHARDS"]), AMBER, L["Your soul shards are running low."]) end
+	local shards, who, unknown = NS.crewShards()
+	if shards and not unknown and shards <= SHARDS_LOW then return light(shards .. (shards == 1 and L[" SHARD"] or L[" SHARDS"]), AMBER, #who > 1 and L["Your crew's soul shards are running low."] or L["Your soul shards are running low."]) end
 	return light(L["YES"], GREEN, L["Riders can book you now."])
 end
 
@@ -1764,7 +1794,9 @@ function NS.styleTweak(key, value)
 	WuberHudDB.steps, WuberHudDB.style = c, "custom"
 end
 function NS.styleSteps() return steps() end
-function NS.shardCount()
+function NS.shardCount() -- (2.51.0: the crew's; one whose count isn't known is no reason to spare them)
+	local n, _, unknown = NS.crewShards()
+	if n then return unknown and 999 or n end
 	local count = (C_Item and C_Item.GetItemCount) or rawget(_G, "GetItemCount")
 	if type(count) ~= "function" then return 99 end
 	local ok, n = pcall(count, 6265)
@@ -2294,8 +2326,11 @@ local function lightTip(owner)
 		tip:AddLine(L["Available drivers are offered to riders first. From 70% green, under 50% red."], 0.7, 0.7, 0.7, true)
 	else
 		pair(L["Requests turned away, last hour"], tostring(s.turned))
-		local shards = dr("IsWarlock") == true and dr("Shards") or nil
-		if shards then pair(L["Soul shards in your bags"], tostring(shards)) end
+		local shards, who = NS.crewShards()
+		if shards and #who > 1 then
+			pair(L["Soul shards, everyone who can summon"], tostring(shards))
+			for _, e in ipairs(who) do pair("   " .. e.name, e.n and tostring(e.n) or L["not known"]) end
+		elseif shards then pair(L["Soul shards in your bags"], tostring(shards)) end
 	end
 	tip:Show()
 end
@@ -8941,8 +8976,8 @@ local function paint()
 		bezel.flameText:SetText(word)
 		bezel.flameText:SetTextColor(c[1], c[2], c[3])
 	end
-	-- the battery: Soul Shards in the bags
-	local shards = type(W.Drive) == "table" and tonumber(NS.call("Shards", W.Drive.Shards)) or nil
+	-- the battery: the Soul Shards of everybody in the crew who can summon
+	local shards = NS.crewShards()
 	if not shards then
 		local count = (type(C_Item) == "table" and C_Item.GetItemCount) or GetItemCount
 		shards = type(count) == "function" and tonumber((select(2, pcall(count, SHARD)))) or 0
@@ -9355,7 +9390,7 @@ local function build()
 	b.batFill:SetHeight(20)
 	b.batFill:SetPoint("LEFT", b.battery, "LEFT")
 	shardBox:EnableMouse(true)
-	tip(shardBox, L["Soul Shards"], L["Your battery: the Soul Shards in your bags. Green from 10, amber from 4."])
+	tip(shardBox, L["Soul Shards"], L["Your battery: the Soul Shards of everyone in your crew who can summon. Green from 10, amber from 4. Hover over Ready to see who has how many."])
 	local live = CreateFrame("Frame", nil, screen)
 	live:SetSize(40, 18)
 	live:SetPoint("RIGHT", shardBox, "LEFT", -10, 0)
