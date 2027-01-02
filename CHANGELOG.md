@@ -1,5 +1,10 @@
 # Changelog
 
+## Wuber HUD 2.55.1 (not on CurseForge yet)
+
+- The price button is readable when you're already at the best price
+- The walkout: more room between the lines on the screen
+
 ## Wuber HUD 2.55.0 (not on CurseForge yet)
 
 - New in the crew view: the walkout. When a rider pays, their own character walks out of the tunnel, down the ramp past the crowd and into the portal, with their name, level and class on the screen. Type `/wuhud walkout` to see one with your own character

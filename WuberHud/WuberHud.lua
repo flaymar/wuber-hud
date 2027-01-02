@@ -3223,7 +3223,7 @@ local function drawDash(f, m)
 	f.best:SetPoint("TOPLEFT", PAD, -y)
 	local label, act = bestLabel(m)
 	f.best.fill:SetColor(m.boost and "gold" or act and "accent" or "raised") -- (2.29.0: a price step is gold)
-	ink(f.best.label, label, m.best and "ink" or GREY)
+	ink(f.best.label, label, m.best and ((act or m.boost) and "ink" or WHITE) or GREY) -- (2.55.1: dark letters only on a bright button)
 	y = y + 28 + GAP
 
 	f.list:ClearAllPoints()
@@ -3356,7 +3356,7 @@ local function drawGlass(f, m)
 	f.best:SetPoint("TOPLEFT", 12, -y)
 	local label, act = bestLabel(m, true)
 	f.best.fill:SetColor(m.boost and "gold" or act and "accent" or "raised") -- (2.29.0: a price step is gold)
-	ink(f.best.label, label, m.best and "ink" or GREY)
+	ink(f.best.label, label, m.best and ((act or m.boost) and "ink" or WHITE) or GREY) -- (2.55.1: dark letters only on a bright button)
 	y = y + 24 + 8
 	for i, row in ipairs(f.rows) do
 		row.name:SetPoint("TOPLEFT", 12, -(y + ROW * (i - 1)))
@@ -5223,7 +5223,7 @@ end)()
 local MEDIA = "Interface\\AddOns\\WuberHud\\Media\\"
 local WALK, POSE, GATE, LONG = 0.9, 5.4, 7.2, 9.6  -- s from the start: the walk begins, the pose, into the portal, the end
 local MOST, STALE, BACK = 3, 40, 0.34              -- BACK: how big they are at the door
-local DOOR, MARK = 0.45, 0.30                      -- where their feet are, as a part of the stage's height: at the door, on the portal
+local DOOR, MARK = 0.45, 0.32                      -- where their feet are, as a part of the stage's height: at the door, on the portal
 local LAMPS, LAMP_Y = { 0.12, 0.28, 0.72, 0.88 }, 0.12
 local POSES = { 66, 68, 82, 69, 70 }               -- wave, cheer, flex, dance, laugh
 local GOLD, WHITE, SOFT, VIOLET = { 1, 0.82, 0.3 }, { 1, 1, 1 }, { 0.72, 0.68, 0.84 }, { 0.66, 0.46, 1 }
@@ -5300,7 +5300,7 @@ local function build(page)
 	st.plate = st.top:CreateTexture(nil, "ARTWORK", nil, 4)
 	st.plate:SetColorTexture(0.05, 0.03, 0.12, 0.82)
 	st.bar = st.top:CreateTexture(nil, "ARTWORK", nil, 5)
-	st.bar:SetSize(3, 32)
+	st.bar:SetSize(3, 38)
 	st.kicker, st.name, st.sub, st.pay = words("caption", "LEFT"), words("title", "LEFT"), words("caption", "RIGHT", "medium"), words("title", "RIGHT")
 	st:SetScript("OnUpdate", function() local ok, why = pcall(st.draw) if not ok and not st.told then st.told = true geterrorhandler()("Wuber HUD walkout: " .. tostring(why)) end end)
 	st:SetScript("OnHide", function() if show and show.model then show.model:Hide() end show = nil end)
@@ -5440,14 +5440,14 @@ local function draw()
 	local c = t and show.bio and show.bio.colour or VIOLET
 	st.plate:ClearAllPoints()
 	st.plate:SetPoint("BOTTOMLEFT", 0, 0)
-	st.plate:SetSize(w, 44)
+	st.plate:SetSize(w, 50)
 	st.bar:ClearAllPoints()
 	st.bar:SetPoint("LEFT", st.plate, "LEFT", 8, 0)
 	st.bar:SetColorTexture(c[1], c[2], c[3], 1)
 	for _, fs in ipairs({ st.kicker, st.name, st.sub, st.pay }) do fs:ClearAllPoints() fs:SetAlpha(slide) end
 	local off = 18 - (1 - slide) * 40
-	st.kicker:SetPoint("TOPLEFT", st.plate, "TOPLEFT", off, -6)
-	st.name:SetPoint("BOTTOMLEFT", st.plate, "BOTTOMLEFT", off, 6)
+	st.kicker:SetPoint("TOPLEFT", st.plate, "TOPLEFT", off, -5)
+	st.name:SetPoint("BOTTOMLEFT", st.plate, "BOTTOMLEFT", off, 5)
 	st.sub:SetPoint("TOPRIGHT", st.plate, "TOPRIGHT", -12, -6)
 	st.pay:SetPoint("BOTTOMRIGHT", st.plate, "BOTTOMRIGHT", -12, 6)
 	st.kicker:SetText(t and (show.test and L["REHEARSAL"] or show.tip and L["PAID, WITH A TIP"] or L["NOW DEPARTING"]) or st.waiting and L["UP NEXT"] or L["THE RAMP IS CLEAR"])
