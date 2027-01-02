@@ -1,5 +1,9 @@
 # Changelog
 
+## Wuber HUD 2.57.1 (not on CurseForge yet)
+
+- "7 of 77 at this price" under your share is no longer cut off
+
 ## Wuber HUD 2.57.0 (not on CurseForge yet)
 
 - Every driver can have the walkout: on the Traffic page, click "Show the walkout", and "Show live traffic" to go back

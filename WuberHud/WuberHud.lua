@@ -2593,6 +2593,13 @@ function NS.fit(fs, before, name, after, room)
 		fs:SetText(before .. cut:gsub("%s+$", "") .. "..." .. after)
 	end
 end
+-- (2.57.1) The first of these wordings that fits in `room`, the last if none does: a line is said shorter, never cut off.
+function NS.fitFirst(fs, room, ...)
+	for i = 1, select("#", ...) do
+		fs:SetText((select(i, ...)))
+		if NS.wide(fs) <= room then return end
+	end
+end
 local function sentence(s) return s:sub(1, 1) .. s:sub(2):lower() end
 
 -- Gold, as a bare number ("gold an hour" stands under it): whole from 10 up, else to a tenth. (No coin: the game draws one far too big
@@ -3156,14 +3163,16 @@ local function drawDash(f, m)
 	c.when:SetText(m.status == "OFF" and L["Last shift"] or L["This shift"])
 	ink(c.big, bigRate(earn.shiftRate), WHITE)
 	ink(c.word, sentence(title), colour)
-	c.rides:SetText((#s.list > 1 and (s.mine .. L[" of "] .. s.total .. L[" rides"]) or (s.mine .. (s.mine == 1 and L[" ride"] or L[" rides"])))
-		.. (s.view == "price" and L[" · this price"] or ""))
+	local count = #s.list > 1 and s.mine .. L[" of "] .. s.total or tostring(s.mine)
+	local plain = count .. (#s.list <= 1 and s.mine == 1 and L[" ride"] or L[" rides"])
+	if s.view == "price" then NS.fitFirst(c.rides, 132, plain .. L[" at this price"], count .. L[" at this price"], plain)
+	else NS.fitFirst(c.rides, 132, plain, count) end
 	if crew then
 		c.gauge.set(crew.part, nil, "accent")
 		ink(c.part, crew.part and percent(crew.part) or "-", WHITE)
 		ink(c.fair, L["paid to you"], GREY)
 		ink(c.word, (L["%s's crew"]):format(crew.name), WHITE)
-		c.rides:SetText((L["you %d of %d rides"]):format(crew.shift.mine, crew.shift.rides))
+		NS.fitFirst(c.rides, 132, (L["you %d of %d rides"]):format(crew.shift.mine, crew.shift.rides), (L["you %d of %d"]):format(crew.shift.mine, crew.shift.rides))
 	end
 
 	f.lights[2].name:SetText(crew and L["You took"] or L["Available"])

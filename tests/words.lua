@@ -30,3 +30,12 @@ test("words: English as it is, and the same decisions in any language", function
 	ok(seen > 5, "and the other language is what shows")
 	eq(w.NS.giftStats and tostring(w.NS.giftStats("Ann One")):find("<", 1, true), nil, "what riders are told stays as written")
 end)
+
+test("words: a line is said shorter, never cut off", function()
+	local w = M.window("Portal Bob", {})
+	local fs = { SetText = function(self, t) self.text = t end, GetStringWidth = function(self) return #self.text * 6 end }
+	local function say(...) w.NS.fitFirst(fs, 132, ...) return fs.text end
+	eq(say("7 of 77 rides at this price", "7 of 77 at this price", "7 of 77 rides"), "7 of 77 at this price", "the longest that fits")
+	eq(say("7 rides at this price", "7 at this price"), "7 rides at this price", "all of it when there's room")
+	eq(say("a wording that is far too long here", "another that is too long as well", "107 of 1077 rides"), "107 of 1077 rides", "the short one last")
+end)
