@@ -10426,10 +10426,12 @@ end)()
 ---------------------------------------------------------------------------
 ;(function()
 local RITUAL, TAP = 698, 1454 -- Ritual of Summoning; Life Tap (rank 1: only for its name)
-local KEEP, AHEAD, MOST = 0.35, 120, 5 -- the part of your health a tap leaves; s looked ahead; summons' worth of mana at the most
+local KEEP, AHEAD, MOST = 0.35, 120, 10 -- the part of your health a tap leaves; s looked ahead; summons' worth of mana at the most
 local WIDE, TALL = 420, 38
 local RED, AMBER, BLUE, GREY, WHITE = { 1, 0.35, 0.3 }, { 1, 0.75, 0.3 }, { 0.35, 0.6, 1 }, { 0.6, 0.57, 0.7 }, { 1, 1, 1 }
 local strip, btn, seen, now = nil, nil, nil, {}
+local WISDOM = 19742 -- Blessing of Wisdom (rank 1: only for its name)
+local watch, spent, gaps, lastAt, lastWaiting = {}, nil, {}, nil, false -- regen as seen; when I last paid for a summon; s between my summons, back to back
 local TAPS, LEFTS = 6, 12 -- how many labels lie ready: taps needed, summons left
 local function fighting() return type(InCombatLockdown) == "function" and InCombatLockdown() and true or false end
 local function drive(name, ...)
@@ -10494,6 +10496,36 @@ local function veil(f, what, a, b)
 	if what == "health" then ok, v = pcall(UnitHealthPercent, "player", true, f.curve) else ok, v = pcall(UnitPowerPercent, "player", 0, false, f.curve) end
 	return ok and type(v) == "number" and pcall(f.SetAlpha, f, v) or false
 end
+-- (2.59.0) What comes back by itself. GetManaRegen tells what you regain a second, resting and while casting; in some versions both are the
+-- same number, 0 for 5 s after a cast, and without Blessing of Wisdom. So it's watched: the most it says at rest, what it says just after
+-- a summon, and the blessing added when the number can't hold it. Nothing known yet counts as nothing regained: sooner a tap too many than a
+-- summon too few. o: { base, casting, sinceCast, wisdom }, w: what was seen before (changed here). Returns resting, casting (mana a second)
+function NS.regenSeen(w, o)
+	if o.wisdom ~= w.wisdom then w.rest, w.cast, w.wisdom = nil, nil, o.wisdom end -- (another blessing: measured anew)
+	if o.base then
+		if o.casting and o.casting < o.base - 0.01 then w.rest, w.cast = o.base, o.casting -- (a game that tells them apart)
+		elseif o.sinceCast and o.sinceCast > 0.5 and o.sinceCast < 4.5 then w.cast = o.base
+		elseif not o.sinceCast or o.sinceCast > 6 then w.rest = o.base end
+	end
+	local rest, cast, more = w.rest or 0, w.cast or 0, o.wisdom or 0
+	if more > 0 and w.cast and w.cast < more * 0.9 then rest, cast = rest + more, cast + more end
+	return math.max(rest, cast), cast
+end
+-- Mana back in `secs` from one summon to the next: the first 5 s at the casting rate
+function NS.regenIn(o, secs) return (o.castRate or 0) * math.min(5, secs) + (o.restRate or 0) * math.max(0, secs - 5) end
+-- The mana to have now for everyone in line one after the other (o.every s apart), and the rides expected after them at my pace; and what each
+-- summon really costs, regained mana taken off
+function NS.tapGoal(o)
+	local gap = o.every or 15
+	local net = math.max(0, o.cost - NS.regenIn(o, gap))
+	local line = math.min(MOST, o.line or 0)
+	local extra = math.min(MOST - line, math.floor((o.pace or 0) * AHEAD / 600 + 0.5))
+	local goal = o.cost + math.max(0, line - 1) * net
+	if line == 0 then extra = extra - 1 end -- (the first of them is the one summon always kept ready)
+	if extra > 0 then goal = goal + extra * math.max(0, o.cost - NS.regenIn(o, math.max(gap, 600 / o.pace))) end
+	return goal, net
+end
+
 -- Where the labels change, as parts of all my mana and health. Plain numbers in and out, so it can be tested:
 --   taps[n] = { from, to }: that many taps are needed; lefts[n]: mana for n - 1 summons; low: under this much health a tap leaves too little
 function NS.tapBands(o)
@@ -10501,12 +10533,19 @@ function NS.tapBands(o)
 	if o.hpMax and o.takes and o.hpMax > 0 then out.low = math.min(1, (o.keep or KEEP) + o.takes / o.hpMax) end
 	if not (o.manaMax and o.cost and o.manaMax > 0) then return out end
 	local m = o.manaMax
-	for n = 0, LEFTS - 1 do
-		if n * o.cost <= m then out.lefts[n + 1] = { n * o.cost / m, math.min(1, (n + 1) * o.cost / m) } end
+	local want, net = NS.tapGoal(o)
+	out.net = net
+	out.lefts[1] = { 0, math.min(1, o.cost / m) }
+	if net < 1 then out.steady = { math.min(1, o.cost / m), 2 } -- (as much comes back as a summon takes)
+	else
+		for n = 1, LEFTS - 1 do -- (in a row, with what comes back in between)
+			local from = o.cost + (n - 1) * net
+			if from <= m then out.lefts[n + 1] = { from / m, n == LEFTS - 1 and 2 or (from + net) / m } end
+		end
 	end
 	if o.gives and o.gives > 0 then
 		-- (never asking for more than fits: a tap when there's no room for all of it is health thrown away)
-		local goal = math.min(o.cost * o.want, math.max(o.cost, m - o.gives))
+		local goal = math.min(want, math.max(o.cost, m - o.gives))
 		for n = 1, TAPS do
 			local to = goal - (n - 1) * o.gives
 			if to > 0 then out.taps[n] = { n == TAPS and 0 or math.max(0, to - o.gives) / m, math.min(1, to / m) } end
@@ -10515,15 +10554,18 @@ function NS.tapBands(o)
 	return out
 end
 
--- How much mana to have: { want = summons' worth, due = "now" (not enough for one) or "soon", taps, why }. Plain numbers in, so it can be tested.
+-- How much mana to have: { left = summons in a row, due = "now" (not enough for one) or "soon", taps, why }. Plain numbers in, so it can be tested.
 --   o: { hp, hpMax, mana, manaMax, cost, takes, gives, line = riders still to be summoned, pace = rides in the last 10 minutes, keep, dry }
 function NS.tapPlan(o)
-	local out = { want = math.max(1, math.min(MOST, (o.line or 0) + math.floor((o.pace or 0) * AHEAD / 600 + 0.5))) }
-	out.left = o.cost and o.mana and math.floor(o.mana / o.cost) or nil
+	local out, want, net = {}, nil, nil
+	if o.cost then
+		want, net = NS.tapGoal(o)
+		out.left = o.mana and (o.mana < o.cost and 0 or net < 1 and 99 or math.min(99, 1 + math.floor((o.mana - o.cost) / net))) or nil
+	end
 	out.safe = o.hp ~= nil and o.hpMax ~= nil and o.takes ~= nil and o.hp - o.takes >= o.hpMax * (o.keep or KEEP)
 	local room = o.mana and o.manaMax and o.manaMax - o.mana or 0
 	if o.mana and o.cost then
-		local goal = math.min(o.cost * out.want, o.manaMax or o.mana)
+		local goal = math.min(want, math.max(o.cost, (o.manaMax or o.mana) - (o.gives or 0)))
 		if o.mana < o.cost then out.due = "now" elseif o.mana < goal and room >= (o.gives or 0) then out.due = "soon" end
 		if out.due and o.gives and o.gives > 0 then out.taps = math.max(1, math.ceil((goal - o.mana) / o.gives)) end
 	elseif o.dry then out.due = "now" end
@@ -10534,6 +10576,23 @@ function NS.tapPlan(o)
 	return out
 end
 
+-- How far apart my summons are when somebody is waiting: the middle one of the last 9, 15 s until two have been seen
+function NS.tapEvery()
+	if #gaps < 2 then return 15 end
+	local list = {}
+	for i, g in ipairs(gaps) do list[i] = g end
+	table.sort(list)
+	return list[math.ceil(#list / 2)]
+end
+W.Listen("DRIVE_RITUAL", function(_, phase, data)
+	if type(data) ~= "table" or not data.mine then return end
+	if phase == "c" then
+		local t = GetTime()
+		if lastAt and lastWaiting and t - lastAt > 4 and t - lastAt < 90 then gaps[#gaps + 1] = t - lastAt if #gaps > 9 then table.remove(gaps, 1) end end
+		lastAt, lastWaiting = t, false
+		for _, x in ipairs(NS.riders()) do if x.state == "joined" then lastWaiting = true end end -- (the next one is already here)
+	end
+end)
 local function busy() return NS.castNow() ~= nil or type(W.Drive) == "table" and W.Drive.cast ~= nil end
 local function look()
 	local o = now
@@ -10556,8 +10615,24 @@ local function look()
 	local _, dry = spell("IsSpellUsable", RITUAL)
 	o.dry = dry == true
 	o.busy, o.dead = busy(), type(UnitIsDeadOrGhost) == "function" and UnitIsDeadOrGhost("player") and true or false
+	-- what comes back: the game's figures, the blessing, and how far apart my summons really are
+	local ok, base, casting = pcall(GetManaRegen)
+	local wise = o.wiseAt and GetTime() - o.wiseAt < 5 and o.wisdom or nil
+	if not wise then
+		o.wiseAt, wise = GetTime(), 0
+		local name = W.Str(spell("GetSpellName", WISDOM))
+		local has = type(C_UnitAuras) == "table" and type(C_UnitAuras.GetAuraDataBySpellName) == "function" and name
+		local good, aura = pcall(has and C_UnitAuras.GetAuraDataBySpellName or tostring, "player", has or nil)
+		local id = good and type(aura) == "table" and W.Num(aura.spellId)
+		local said = id and W.Str(spell("GetSpellDescription", id))
+		wise = said and (tonumber(said:match("(%d+)%D+5 sec")) or tonumber(said:match("%d+")) or 0) / 5 or 0
+		if wise > 20 then wise = 0 end -- (not a number of mana every 5 s)
+	end
+	o.wisdom = wise
+	o.regenKnown = ok and W.Num(base) ~= nil
+	o.restRate, o.castRate = NS.regenSeen(watch, { base = ok and W.Num(base) or nil, casting = ok and W.Num(casting) or nil, sinceCast = spent and GetTime() - spent or nil, wisdom = wise })
+	o.every = NS.tapEvery()
 	o.plan = NS.tapPlan(o)
-	o.want = o.plan.want
 	o.bands = o.hidden and NS.tapBands(o) or nil
 	o.due = o.tap and o.works and not o.busy and not o.dead and o.plan.due or nil
 	return o
@@ -10640,6 +10715,14 @@ local function build(bezel)
 		f:Hide()
 		strip.lefts[n] = f
 	end
+	strip.lefts[LEFTS].word:SetText((L["%d+ summons"]):format(LEFTS - 1))
+	strip.steady = CreateFrame("Frame", nil, strip)
+	strip.steady:SetAllPoints()
+	strip.steady.word = label(strip.steady, "RIGHT")
+	strip.steady.word:SetPoint("BOTTOMRIGHT", strip.mana, "TOPRIGHT", 0, 3)
+	strip.steady.word:SetText(L["keeps up"])
+	strip.steady.word:SetTextColor(0.36, 0.9, 0.45)
+	strip.steady:Hide()
 end
 local function buildButton()
 	if fighting() then return end
@@ -10654,7 +10737,10 @@ local function buildButton()
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		GameTooltip:AddLine(now.tap and now.tap.name or L["Life Tap"], 1, 1, 1)
 		if now.takes then GameTooltip:AddLine((L["Takes %d health, gives %d mana. One click, one tap."]):format(now.takes, now.gives or now.takes), 0.8, 0.8, 0.8, true) end
-		if now.cost then GameTooltip:AddLine((L["A summon costs %d mana."]):format(now.cost), 0.8, 0.8, 0.8, true) end
+		if now.cost then
+			GameTooltip:AddLine((L["A summon costs %d mana. You regain about %d before the next one (%d s apart, %.1f mana a second at rest, %.1f right after a cast)."]):format(now.cost,
+				math.floor(NS.regenIn(now, now.every or 15) + 0.5), math.floor((now.every or 15) + 0.5), now.restRate or 0, now.castRate or 0), 0.8, 0.8, 0.8, true)
+		end
 		if now.hidden then GameTooltip:AddLine((L["HEALTH LOW covers it when a tap would leave you under %d%%. The game hides your health from add-ons, so the HUD can't lock the button: stop when you see that. It is locked while you're casting. /wuhud tap 50 changes the limit, /wuhud tap off turns it off."]):format(math.floor((now.keep or KEEP) * 100 + 0.5)), 0.6, 0.6, 0.6, true)
 		else GameTooltip:AddLine((L["It can't be clicked when it would leave you under %d%% health, or while you're casting. /wuhud tap 50 changes that, /wuhud tap off turns it off."]):format(math.floor((now.keep or KEEP) * 100 + 0.5)), 0.6, 0.6, 0.6, true) end
 		GameTooltip:Show()
@@ -10718,7 +10804,7 @@ local function draw()
 		local has = o.manaMax == nil or o.manaMax > 0
 		for _, x in ipairs({ strip.mana, strip.mana.title, strip.mana.value }) do x:SetShown(has) end
 		local left = o.summons and o.plan.left
-		strip.mana.value:SetText(left and (left == 1 and L["1 summon"] or (L["%d summons"]):format(left)) or o.mana and tostring(o.mana) or "")
+		strip.mana.value:SetText(left and (left == 99 and L["keeps up"] or left == 1 and L["1 summon"] or (L["%d summons"]):format(left)) or o.mana and tostring(o.mana) or "")
 		local mc = left == 0 and RED or o.due and AMBER or GREY
 		strip.mana.value:SetTextColor(mc[1], mc[2], mc[3])
 	end
@@ -10726,6 +10812,7 @@ local function draw()
 		-- what the game shows for us: summons left, taps to do, and the warning over it all
 		local b = o.bands
 		for n, f in ipairs(strip.lefts) do f:SetShown(b ~= nil and o.summons and o.mana == nil and b.lefts[n] ~= nil and veil(f, "mana", b.lefts[n][1], b.lefts[n][2] >= 1 and 2 or b.lefts[n][2])) end
+		strip.steady:SetShown(b ~= nil and o.summons and o.mana == nil and b.steady ~= nil and veil(strip.steady, "mana", b.steady[1], b.steady[2]))
 		local ready = o.tap ~= nil and o.takes ~= nil and not o.busy and not o.dead
 		for n, f in ipairs(strip.asks) do
 			f:SetShown(b ~= nil and ready and o.works and b.taps[n] ~= nil and veil(f, "mana", b.taps[n][1], b.taps[n][2]))
@@ -10763,7 +10850,7 @@ function NS.tapSet(arg)
 	NS.say((now.hidden and L["Life Tap warns you with HEALTH LOW under %d%% health."] or L["Life Tap never leaves you under %d%% health."]):format(tonumber(WuberHudDB.tapKeep) or KEEP * 100))
 	if arg == "" and now.hidden then -- (what the game tells here, for when something's missing)
 		local function yes(v) return v and "|cff5ce67aok|r" or "|cffff5a4dmissing|r" end
-		NS.say((L["The game hides your health and mana here. Most health %s, most mana %s, spell texts %s, summon cost %s, curves %s, warning %s."]):format(yes(now.hpMax), yes(now.manaMax), yes(now.takes), yes(now.cost), yes(band(0, 0.5)), yes(now.warns)))
+		NS.say((L["The game hides your health and mana here. Most health %s, most mana %s, spell texts %s, summon cost %s, curves %s, warning %s, mana regained %s."]):format(yes(now.hpMax), yes(now.manaMax), yes(now.takes), yes(now.cost), yes(band(0, 0.5)), yes(now.warns), yes(now.regenKnown)))
 	end
 end
 function NS.tapFrames() return strip, btn, now end
@@ -10783,6 +10870,7 @@ ev:SetScript("OnEvent", function(_, e, _, _, id)
 		return
 	end
 	id = W.Num(id)
+	if id == RITUAL then spent = GetTime() end -- (the mana goes when the cast is through)
 	if not (now.tap and id and id == now.tap.id and now.hp and now.mana) then return end
 	local hp, mana = now.hp, now.mana -- (what a tap really takes and gives, to be on the safe side of the text)
 	C_Timer.After(0.35, function()

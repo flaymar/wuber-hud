@@ -1,5 +1,10 @@
 # Changelog
 
+## Wuber HUD 2.59.0 (not on CurseForge yet)
+
+- The mana advice counts what you regain between summons, Blessing of Wisdom included, and how far apart your summons really are. "4 summons" now means four in a row, and "keeps up" that you regain as much as you spend
+- With a full raid it asks for a Life Tap early enough to get through everyone in line
+
 ## Wuber HUD 2.58.1 (not on CurseForge yet)
 
 - The Life Tap button works where the game hides your health and mana from add-ons: the game itself shows how many taps to do and how many summons are left, and covers the button with HEALTH LOW when a tap would leave you under your limit

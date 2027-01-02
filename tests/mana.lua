@@ -97,3 +97,32 @@ test("mana: hidden by the game", function()
 	local said = #g.w.say g.w.NS.tapSet("") ok(#g.w.say >= said + 2, "and can tell what it knows")
 	g.w.env.C_CurveUtil = nil strip.stop.veil = nil see() eq(at.type, nil, "no warning possible: no button") eq(strip.face.word.text, "Health unknown", "and says why") eq(#M.errors, 0, "no errors")
 end)
+test("mana: what comes back", function()
+	local N = w.NS
+	local function near(a, b) return math.abs(a - b) < 0.01 end
+	local seen = {} local rest, cast = N.regenSeen(seen, { base = 10, casting = 3 }) ok(rest == 10 and cast == 3, "a game that tells them apart")
+	seen = {} rest, cast = N.regenSeen(seen, { base = 9, casting = 9 }) ok(rest == 9 and cast == 0, "one number for both: nothing promised while casting")
+	rest, cast = N.regenSeen(seen, { base = 0, casting = 0, sinceCast = 2 }) ok(rest == 9 and cast == 0, "0 after a cast isn't the resting figure")
+	seen = {} N.regenSeen(seen, { base = 9, casting = 9, wisdom = 2 }) rest, cast = N.regenSeen(seen, { base = 0, casting = 0, sinceCast = 2, wisdom = 2 }) ok(rest == 11 and cast == 2, "the blessing isn't in it: added")
+	seen = {} N.regenSeen(seen, { base = 9, casting = 9, wisdom = 2 }) rest, cast = N.regenSeen(seen, { base = 2, casting = 2, sinceCast = 2, wisdom = 2 }) ok(rest == 9 and cast == 2, "it is in it: not counted twice")
+	rest = N.regenSeen(seen, { base = 7, casting = 7, wisdom = 0 }) eq(rest, 7, "the blessing ran out: measured anew") eq(N.regenSeen({}, {}), 0, "hidden: nothing counted")
+	ok(near(N.regenIn({ restRate = 10, castRate = 2 }, 15), 110), "5 s slow, 10 s fast") ok(near(N.regenIn({ restRate = 10, castRate = 2 }, 3), 6), "a short gap")
+end)
+test("mana: a raid of six", function()
+	-- as it really goes: summon after summon, `every` s apart, regaining in between. The advice must be enough, and not wildly too much
+	local N, o = w.NS, { hpMax = 900, manaMax = 2000, cost = 300, takes = 114, gives = 114, restRate = 9, castRate = 2, every = 15, pace = 0 }
+	local function through(mana, riders) for i = 1, riders do if mana < 300 then return false end mana = math.min(2000, mana - 300 + 2 * 5 + 9 * 10) end return true end
+	for riders = 1, 8 do o.line = riders local goal = N.tapGoal(o) ok(through(goal, riders), riders .. " riders on " .. goal .. " mana") ok(not through(goal - 2, riders), "and not on less") end
+	local b = N.tapBands(o) for n = 1, 8 do local m = b.lefts[n + 1][1] * 2000 ok(through(m + 0.01, n) and not through(m - 2, n), n .. " summons is the truth") end
+	o.line = 6 o.manaMax = 900 b = N.tapBands(o) ok(b.taps[1][2] * 900 > 780, "a small bar and six waiting: tap from the start") ok(b.taps[1][2] * 900 <= 786.1, "but never into a full bar")
+	o.every = 40 b = N.tapBands(o) ok(b.steady, "slow enough to keep up") ok(math.abs(b.taps[1][2] * 900 - 300) < 0.01, "then only asked when one won't go") eq(b.lefts[2], nil, "no count needed")
+end)
+test("mana: how far apart my summons are", function()
+	local g = warlock() g.w.W.Mod = function() return {} end local DR = g.w.W.Drive M.run(2) eq(g.w.NS.tapEvery(), 15, "until it's seen")
+	local a = M.book(g.w, "Ann One") local function go() M.fire(g.w, "DRIVE_RITUAL", "x", "c", { mine = true }) end
+	go() M.run(20) go() M.run(24) go() eq(math.floor(g.w.NS.tapEvery() + 0.5), 20, "back to back with somebody waiting") DR.customers = {} go() M.run(60) go() M.run(50) go()
+	ok(g.w.NS.tapEvery() < 25, "a quiet spell doesn't count") M.fire(g.w, "DRIVE_RITUAL", "x", "c", { mine = false }) eq(M.errors[1], nil, "no errors")
+	g = warlock() hush(g) local e = g.w.env e.GetManaRegen = function() return 9, 9 end e.C_Spell.GetSpellDescription = function(id) return id == 77 and "Restores 10 mana every 5 seconds for 1 hour." or "Converts 65 health into 65 mana." end
+	e.C_UnitAuras = { GetAuraDataBySpellName = function() return { spellId = 77 } end } M.run(3) local _, _, now = g.w.NS.tapFrames() eq(now.wisdom, 2, "the blessing, a second") eq(now.restRate, 9, "at rest")
+	M.fire(g.w, "DRIVE_RITUAL", "x", "c", { mine = true }) M.run(3) eq(now.castRate, 0, "still casting: nothing known yet") e.GetManaRegen = function() return 0, 0 end M.event(g.w, "UNIT_SPELLCAST_SUCCEEDED", "player", "-", 698) M.run(3) eq(now.castRate, 2, "after a cast: the blessing alone") eq(now.restRate, 11, "and on top at rest") eq(M.errors[1], nil, "no errors")
+end)
