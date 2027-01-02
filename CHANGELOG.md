@@ -1,5 +1,11 @@
 # Changelog
 
+## Wuber HUD 2.48.0 (not on CurseForge yet)
+
+- Traffic shows how it knows of each driver, for example "2 heard · 11 reported". Hover over it for what that means
+- Counts of rides landed and rides an hour have a "+", because the HUD can't hear every driver: there were at least that many
+- Price suggestions haven't changed
+
 ## Wuber HUD 2.47.0 (not on CurseForge yet)
 
 - The HUD warns you when it can only hear some of the drivers, because others are on channels you're not on. Look for amber figures, or "partial" in Traffic

@@ -1970,7 +1970,7 @@ local function tooltip(owner)
 	end
 	NS.coverLine(tip)
 	pair("Riders who asked you, last hour", tostring(m.asks or 0))
-	if m.places.here and m.places.secs >= 300 then pair("Rides an hour here, all drivers", tostring(math.floor(m.places.here.rides + 0.5))) end
+	if m.places.here and m.places.secs >= 300 then pair("Rides an hour here, all drivers", NS.atLeast(m.places.here.rides)) end
 	pair("Riders with a bounty here", (m.riders or 0) .. (m.bLow and (", " .. range(m.bLow, m.bHigh)) or ""))
 	if dr("WuberHourOptedIn") == true then
 		pair("WUBER HOUR", "joined: price capped at " .. coins(W.WUBER_HOUR_PRICE or 6700))
@@ -2048,7 +2048,7 @@ function NS.placesText(owner) -- (2.45.2: all of it in words, for the plain look
 			local c = row.here and GREEN or few and GREY or WHITE
 			local why = row.few and " (too few drivers to say)" or row.seen < PLACE_RIDES and " (few rides)" or ""
 			tip:AddDoubleLine(tostring(W.PlaceLabel(row.place)) .. (row.here and " (here)" or "") .. why, row.few and "?" or ("~" .. gold(row.each) .. "/h"), c[1], c[2], c[3], c[1], c[2], c[3])
-			tip:AddLine(("   %d rides/h, %.1f drivers%s"):format(math.floor(row.rides + 0.5), row.drivers, row.price and (", about " .. coins(math.floor(row.price / 100 + 0.5) * 100)) or ""), 0.6, 0.6, 0.6)
+			tip:AddLine(("   %s rides/h, %.1f drivers%s"):format(NS.atLeast(row.rides), row.drivers, row.price and (", about " .. coins(math.floor(row.price / 100 + 0.5) * 100)) or ""), 0.6, 0.6, 0.6)
 		end
 	end
 	if n == 0 then tip:AddLine("No rides seen anywhere yet.", 0.7, 0.7, 0.7) end
@@ -2181,8 +2181,8 @@ function draw()
 			r.each:SetText("~" .. gold(row.each))
 			r.bar:SetWidth(math.max(2, (WIDE - PAD_ * 2) * (row.each or 0) / most))
 			r.bar:SetVertexColor(c[1], c[2], c[3], 1)
-			local rides, n = math.floor(row.rides + 0.5), math.max(1, math.floor(row.drivers + 0.5))
-			r.sub:SetText(("%d ride%s an hour%s"):format(rides, rides == 1 and "" or "s", row.price and (", about " .. coins(math.floor(row.price / 2500 + 0.5) * 2500)) or ""))
+			local rides, n = NS.atLeast(row.rides), math.max(1, math.floor(row.drivers + 0.5))
+			r.sub:SetText(("%s rides an hour%s"):format(rides, row.price and (", about " .. coins(math.floor(row.price / 2500 + 0.5) * 2500)) or ""))
 			r.drivers:SetText(("%d driver%s"):format(n, n == 1 and "" or "s"))
 		end
 	end
@@ -2843,7 +2843,7 @@ local function drawDash(f, m)
 		b.mine:SetShown(v[1] > 0)
 	end
 	local here = m.places.here
-	c.pace:SetText(here and m.places.secs >= 300 and (math.floor(here.rides + 0.5) .. " an hour here") or "measuring")
+	c.pace:SetText(here and m.places.secs >= 300 and (NS.atLeast(here.rides) .. " an hour here") or "measuring")
 	c.key:SetText(T.Code and (T.Code("accent") .. "You|r and others") or "You and others")
 
 	local L = f.info.lines
@@ -3290,7 +3290,7 @@ local function draw()
 	end
 	local here = m.places.here
 	if here and m.places.secs >= 300 then
-		put(f.volume.value, math.floor(here.rides + 0.5) .. "/hour, all drivers", WHITE)
+		put(f.volume.value, NS.atLeast(here.rides) .. "/hour, all drivers", WHITE)
 	else
 		put(f.volume.value, "measuring", GREY)
 	end
@@ -5080,6 +5080,34 @@ W.Listen("DRIVE_PAID", function(rider, copper, tipped, _, mine)
 	end
 end)
 
+-- (2.48.0) What the HUD knows of a place, said as it is. heard and reported: see places(). The drivers it can't hear land rides too, so
+-- its counts of rides are the least there were.
+function NS.atLeast(n) n = math.floor((tonumber(n) or 0) + 0.5) return n > 0 and n .. "+" or "0" end
+function NS.trafficWords(s)
+	local heard, reported = s.heard or 0, s.reported or 0
+	local words = heard > 0 and heard .. " heard" or s.me and "only you" or reported > 0 and "0 heard" or "none lately"
+	if reported > 0 then words = (heard == 0 and "0 heard" or words) .. " · " .. reported .. " reported" end
+	return words .. ((s.busy or 0) > 0 and ", " .. s.busy .. " busy" or "")
+end
+-- Rides landed there in 10 minutes if those reported did as well as those heard: for the tooltip only, never for a price. nil: too little to go by
+function NS.trafficGuess(s)
+	local base = (s.heard or 0) + (s.me and 1 or 0)
+	if base < 3 or (s.reported or 0) == 0 or (s.z10 or 0) == 0 then return nil end
+	return math.floor(s.z10 * (base + s.reported) / base + 0.5)
+end
+local function countsTip(owner)
+	local s, tip = owner.s, GameTooltip
+	if not s then return end
+	tip:SetOwner(owner, "ANCHOR_TOP")
+	tip:ClearLines()
+	tip:AddLine(s.name, 1, 1, 1)
+	tip:AddLine("Heard: drivers your Wuber heard itself. Reported: drivers other players' lists mention. Wuber splits drivers across several hidden channels, so no one sees them all.", 0.8, 0.8, 0.8, true)
+	if NS.scouted then tip:AddLine("Drivers your scout heard itself count as heard.", 0.8, 0.8, 0.8, true) end
+	local guess = NS.trafficGuess(s)
+	tip:AddLine(NS.atLeast(s.z10) .. " landed in 10 minutes, from the drivers heard" .. (guess and (". With those reported, about " .. guess .. " (a guess).") or "."), 0.8, 0.8, 0.8, true)
+	tip:Show()
+end
+
 -- Every place with summon drivers now: { name, dest, drivers, open, busy, waiting, low, high, me, z10, heat }.
 -- (2.20.4) The places, their drivers (me among them), riders waiting and prices are Wuber's own summary (DL.PlaceSummary:
 -- one entry for every name of a place, as Wuber groups them); only the landings are the HUD's, from each driver's count.
@@ -5093,13 +5121,21 @@ local function places()
 			out[#out + 1], byName[s.name] = s, s
 		end
 	end
+	local known = {} -- (many drivers name the same place: each name is looked up once)
 	local function stationOf(dest)
-		for _, s in ipairs(out) do if samePlace(dest, s.dest) then return s.name end end
-		return placeName(dest)
+		if known[dest] then return known[dest] end
+		for _, s in ipairs(out) do if samePlace(dest, s.dest) then known[dest] = s.name return s.name end end
+		known[dest] = placeName(dest)
+		return known[dest]
 	end
+	for _, s in ipairs(out) do s.heard, s.reported = 0, 0 end
 	for key, d in pairs(W.drivers and NS.drivers() or {}) do
 		if isRival(key, d) and type(d.dest) == "string" and d.dest ~= "" then
-			local r = tonumber(d.rank)
+			-- (2.48.0) heard: their own word (to this character or its scout). Reported: in other players' lists, in the last 5 minutes
+			local s = d.state ~= "paused" and byName[stationOf(d.dest)]
+			if s and not d.told then s.heard = s.heard + 1
+			elseif s and GetTime() - (tonumber(d.heard) or -1000) <= 300 then s.reported = s.reported + 1 end
+			local r = not d.told and tonumber(d.rank)
 			if r then
 				local was = ranks[key]
 				if was and r > was and r - was <= 6 then landed(stationOf(d.dest), tonumber(d.price), r - was) end
@@ -5201,6 +5237,12 @@ local function build()
 		r.info = text(r, "caption", "RIGHT")
 		r.info:SetPoint("TOPRIGHT", -12, -2)
 		r.info:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
+		r.hit = CreateFrame("Frame", nil, r) -- (only the hover: clicks and drags go through)
+		r.hit:SetAllPoints(r.info)
+		r.hit:EnableMouse(true)
+		if r.hit.SetMouseClickEnabled then r.hit:SetMouseClickEnabled(false) end
+		r.hit:SetScript("OnEnter", countsTip)
+		r.hit:SetScript("OnLeave", function() GameTooltip:Hide() end)
 		r.lane = r:CreateTexture(nil, "BACKGROUND")
 		r.lane:SetPoint("BOTTOMLEFT", 12, 8)
 		r.lane:SetPoint("BOTTOMRIGHT", -12, 8)
@@ -5405,7 +5447,7 @@ local function build()
 				elseif age < 3600 then hour[e.place], totalRest = (hour[e.place] or 0) + 1, totalRest + 1 end
 			end
 			head:SetText("Live traffic" .. (NS.partial() and "  |cffffbf40partial|r" or NS.scouted and "  |cff5ce673with scout|r" or ""))
-			f.totals:SetText(("%d waiting · %d summoning · %d landed in 10 min"):format(waiting, busy, inTen))
+			f.totals:SetText(("%d waiting · %d summoning · %s landed in 10 min"):format(waiting, busy, NS.atLeast(inTen)))
 			if f.npTip then f.npTip:SetShown(not WuberHudDB.npTipOff and f.platesOn() == false) end
 			f.empty:SetShown(#data == 0)
 			for i, r in ipairs(rows) do
@@ -5443,7 +5485,8 @@ local function build()
 					r.badgeText = inferno and ("INFERNO  +%d%%"):format(math.floor(gain + 0.5)) or nil
 					local price = s.low and (s.low == s.high and NS.coins(s.low) or (NS.coins(s.low) .. " – " .. NS.coins(s.high))) or ""
 					local paceText = not share and "  ·  warming up" or ("  ·  %d%% · usual %d%%"):format(math.floor(share + 0.5), math.floor(usual + 0.5))
-					r.info:SetText(("%d driver%s%s%s%s"):format(s.drivers, s.drivers == 1 and "" or "s", (s.busy or 0) > 0 and (", " .. s.busy .. " busy") or "",
+					r.hit.s = s
+					r.info:SetText(("%s%s%s"):format(NS.trafficWords(s),
 						price ~= "" and ("  ·  " .. price) or "", paceText))
 					-- (2.29.1) the right-hand line never runs over the name or the INFERNO badge: it is cut short instead
 					r.badge:SetText(r.badgeText or "")
@@ -6780,7 +6823,7 @@ local function build()
 		f.rz.pat:SetPoint("TOPLEFT", 12, y)
 		f.rz.pat:SetWidth(W_ - 24)
 		if pat and pat.hour then
-			f.rz.pat:SetText(("|cffb894ffPatterns|r  Busiest here: %s to %s, about %d rides an hour for the whole place (%d days of data). More patterns as the data grows.")
+			f.rz.pat:SetText(("|cffb894ffPatterns|r  Busiest here: %s to %s, at least %d rides an hour (%d days of data). More patterns as the data grows.")
 				:format(hourName(pat.hour), hourName((pat.hour + 1) % 24), math.floor(pat.rate + 0.5), pat.days))
 		else
 			f.rz.pat:SetText(("|cffb894ffPatterns|r  %d of 12 hours here collected%s. Time-of-day patterns come once there's enough.")
@@ -7971,7 +8014,7 @@ function NS.debugDrivers()
 	if c.place then NS.say(("At %s: %d heard, %d second-hand."):format(tostring(W.PlaceLabel and W.PlaceLabel(c.place) or c.place), c.here, c.hereTold)) end
 	local more = 0
 	for key in pairs(NS.scouted or {}) do if not W.drivers[key] then more = more + 1 end end
-	NS.say("Scout: " .. (NS.scoutStatus()) .. (NS.scouted and (" " .. more .. " drivers only your scout knows.") or ""))
+	if type(WuberHudDB) == "table" and WuberHudDB.scout then NS.say("Scout: " .. (NS.scoutStatus()) .. (NS.scouted and (" " .. more .. " drivers only your scout knows.") or "")) end
 	NS.say("Wuber's window: " .. (c.looking and "open, so it is collecting second-hand lists." or "closed, so it collects no second-hand lists."))
 	local st = safe(W.ChannelSlots)
 	if type(st) == "table" then
