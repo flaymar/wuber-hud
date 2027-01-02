@@ -2,7 +2,7 @@ local M, test, ok, eq = ...
 -- The warning that only some drivers are heard, and the scout: another character that passes on the drivers it hears.
 local function same(a, b) return a:lower() == b:lower() end
 -- Drive.on is true on every character, as in Wuber: only IsOpen and Role tell a driver from a rider or a clicker
-local function fit(w, rider) w.open, w.role = not rider, "driver" w.W.Drive.IsOpen = function() return w.open end w.W.Drive.Role = function() return w.role end w.W.SamePlace = same w.W.DriverList.PlaceSummary = function() return w.sum or {} end return w end
+local function fit(w, rider) w.open, w.role = not rider, "driver" w.W.Drive.IsOpen = function() return w.open end w.W.Drive.Role = function() return w.role end w.W.Mod = function() return {} end w.W.SamePlace = same w.W.DriverList.PlaceSummary = function() return w.sum or {} end return w end
 local function pair()
 	local a, b = fit(M.window("Portal Bob", {})), fit(M.window("Pal Light", {}), true)
 	a.NS.scoutSet("Pal Light") b.NS.scoutSet("Portal Bob")
