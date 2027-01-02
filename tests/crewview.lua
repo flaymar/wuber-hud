@@ -1,0 +1,81 @@
+local M, test, ok, eq = ...
+-- The crew view: what a window shows while another one of the crew is the driver riders see.
+-- Wuber's drawing kit, so the real looks are drawn and not only the plain one
+local function kit(w)
+	local new = w.env.CreateFrame
+	local function piece() local f = new("Frame") f.SetColor = function() end return f end
+	return { Text = piece, Rounded = piece, PillFill = piece, Circle = piece, RGB = function() return 1, 1, 1 end, Code = function() return "|cffffffff" end,
+		WorldText = function() end, IsLight = function() return false end, SetFont = function() end }
+end
+local function window(lead, look)
+	local w = M.window("Portal Matt", { mode = "on", look = look or "dash" }, nil, kit)
+	local W, DR = w.W, w.W.Drive
+	local bob = W.Key("Portal Bob")
+	w.lead, w.beacon = lead and bob or nil, not lead and { dest = "Stormwind", price = 10000, state = "open" } or nil
+	W.SamePlace = function(a, b) return a:lower() == b:lower() end
+	W.Mod = function() return {} end
+	W.Full, W.Me = function(n) return n end, function() return "Portal Matt" end
+	W.ValidDest, W.CleanDest = function(d) return d, true end, function(d) return d end
+	W.DriverBeacon = function() return w.beacon end
+	W.DriverList.PlaceSummary = function() return { { place = "Stormwind", drivers = 1, open = 1, busy = 0, waiting = 0, mine = true } } end
+	DR.SeenThrough = function() return w.lead, w.lead ~= nil end
+	DR.IsCaptain, DR.CaptainKey = function() return w.lead == nil end, function() return w.lead or W.myKey end
+	DR.IsOpen, DR.Role, DR.RankCount = function() return true end, function() return "driver" end, function() return 3 end
+	DR.Dest, DR.EffectivePrice = function() return "Stormwind" end, function() return 10000 end
+	DR.IsWarlock, DR.CantSummon, DR.Shards = function() return true end, function() return false end, function() return w.shards or 44 end
+	DR.CastOrder, DR.SummonerHasApp = function() return { bob, W.myKey } end, function() return true end
+	DR.peers, DR.units = { [bob] = { name = "Portal Bob", shards = 0 } }, { [bob] = "party1" }
+	DR.DayStart = function() return 1 end
+	local t = w.env.time()
+	w.sum = { start = t - 1800, open = 1800, rides = 2, copper = 20000, crewRides = 1, crewCopper = 12500, tips = 0 }
+	DR.ShiftSummary = function() return w.sum end
+	DR.LogTotals = function(_, scope) w.scope = scope return { copper = 1, rides = 1, open = 1 } end
+	W.db.drive.log = { rides = { (t - 7000) .. ",99999,Old One,Stormwind,t,10000,1", (t - 1200) .. ",10000,Ann One,Stormwind,t,10000,1", (t - 60) .. ",10000,Bea Two,Stormwind,t,10000,1" },
+		team = { (t - 600) .. ",12500,Cat Three,Stormwind," .. bob .. "," .. bob .. ",1" } }
+	return w
+end
+local function shows(w, text) for _, f in ipairs(w.frames) do if f.shown and f.text == text then return true end end return false end
+test("crew view: a member", function()
+	local w = window(true) M.run(30)
+	local m = w.NS.model
+	eq(m.crew and m.crew.name, "Portal Bob", "who leads") eq(w.scope, "crew", "today is the whole crew's")
+	eq(m.crew.shift.rides, 3, "the crew's rides") eq(m.crew.shift.copper, 32500, "and gold") eq(m.crew.shift.mine, 2, "mine of them") eq(m.crew.shift.mineCopper, 20000, "my gold")
+	eq(#m.crew.shift.by, 2, "who was paid") eq(m.crew.shift.by[1].name, "Portal Matt", "the most first") eq(m.crew.shift.by[2].name, "Portal Bob", "by name") eq(m.crew.shift.hour, 3, "in the last hour: not the old one")
+	eq(m.lights[3].value, "YES", "ready, not NOT LISTED") eq(m.lights[2].value, "2 gold", "what I took") eq(m.best, nil, "no price to set here")
+	ok(m.bestWhy:find("Portal Bob leads", 1, true), "and the button says why")
+	ok(shows(w, "Portal Bob sets the price"), "the button") ok(shows(w, "Portal Bob's crew"), "the card") ok(shows(w, "You took"), "the light's name") ok(shows(w, "Crew's price"), "the price's name") ok(shows(w, "In line"), "the line")
+	for _, f in ipairs(w.frames) do ok(not (f.shown and type(f.text) == "string" and f.text:find("not listed", 1, true)), "nowhere 'not listed'") end
+	local l = w.NS.hereList(m) for _, e in ipairs(l) do if e.me then eq(e.name, "Portal Bob", "under the map: the one riders see") eq(e.got, 3, "with the crew's rides") end end
+	w.shards = 0 M.run(5) eq(w.NS.model.lights[3].value, "0 SHARDS", "I can't summon any more")
+	w.W.Drive.customers = { a = { state = "queued" }, b = { state = "joined" }, c = { state = "paid" }, d = { state = "queued", crewRide = true } } M.run(5) eq(w.NS.model.crew.line, 2, "who is in line")
+end)
+test("crew view: taking over, and going back", function()
+	local w = window(true) M.run(30)
+	w.lead, w.beacon = nil, { dest = "Stormwind", price = 10000, state = "open" } M.run(3)
+	local m = w.NS.model
+	eq(m.crew, nil, "riders see me: my own HUD at once") M.run(20) eq(w.scope, "me", "my own gold again") ok(shows(w, "Available"), "the names are back") ok(shows(w, "Your price"), "all of them") ok(shows(w, "Asked you"), "each one") ok(not shows(w, "You took"), "none left behind")
+	w.lead, w.beacon = w.W.Key("Portal Bob"), nil M.run(8) eq(w.NS.model.crew and w.NS.model.crew.name, "Portal Bob", "and the crew view again")
+end)
+test("crew view: no flicker, and not for everyone", function()
+	local w = window(true) M.run(30)
+	w.lead = nil M.run(4) ok(w.NS.model.crew, "a moment without word is held") M.run(15) eq(w.NS.model.crew, nil, "then it goes")
+	w = window(false) M.run(30) eq(w.NS.model.crew, nil, "the leader") eq(w.scope, "me", "as before")
+	w.W.Drive.SeenThrough, w.W.Drive.CaptainKey = nil, nil w.beacon = nil M.run(20) eq(w.NS.model.crew, nil, "a Wuber without these: as before")
+end)
+test("crew view: the other looks and the hovers", function()
+	for _, look in ipairs({ "glass", "plain", "dash" }) do
+		M.reset() local w = window(true, look) M.run(30)
+		eq(w.NS.look(), look, "the look itself, not the plain one")
+		for _, line in ipairs(w.say) do ok(not line:find("look failed", 1, true), look .. " draws: " .. line) end
+		for _, f in ipairs(w.frames) do if f.scripts.OnEnter and f.shown then local good, why = pcall(f.scripts.OnEnter, f) ok(good, look .. " hover: " .. tostring(why)) end end
+	end
+end)
+test("crew view: the map and the style page", function()
+	local w = window(true) M.run(10)
+	w.NS.toggleRadar(true) M.run(10) local page = w.NS.giftsFrame() ok(page, "the style page is there") page.draw()
+	local good, why = pcall(w.NS.radarDraw, w.NS.model) ok(good, "the map draws: " .. tostring(why))
+	ok(shows(w, "Part of the crew"), "what it's called there") local found, style
+	for _, f in ipairs(w.frames) do if type(f.text) == "string" then if f.text:find("^Riders book Portal Bob") then found = f.text end if f.text:find("^Portal Bob leads this crew") then style = true end end end
+	eq(found, "Riders book Portal Bob, who leads this crew: the share and the price are on that HUD. You took 2 of the crew's 3 rides this shift.", "and why") ok(style, "the style page says the steps wait")
+	eq(#M.errors, 0, "no errors")
+end)

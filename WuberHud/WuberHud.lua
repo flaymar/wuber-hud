@@ -741,9 +741,70 @@ function NS.crewSet(word)
 	NS.say(L["Your crew is all you: gold a rider pays to any of them counts as yours. /wuhud crew off undoes it."])
 end
 function NS.ours(mine) return mine ~= false or NS.crewOn() end
+-- (2.52.0) The crew view. In somebody's crew riders book the one who leads it, so a share, a price or "listed" says nothing on my own
+-- window. NS.crewLead(): who leads, { key, name }, while that isn't me; nil when riders see mine. It is Wuber's own say (DR.SeenThrough; before
+-- the group is formed, the captain it has saved), so the HUD changes by itself when I lead or leave. Held LEAD_HOLD s, so it doesn't flicker.
+do
+local LEAD_HOLD, lead, leadAt, leadLook = 10, nil, -1000, -1000
+function NS.nameOf(key)
+	local DR = W.Drive
+	local peer = type(DR) == "table" and type(DR.peers) == "table" and DR.peers[key]
+	local d = type(W.drivers) == "table" and W.drivers[key]
+	local name = type(peer) == "table" and peer.name or type(d) == "table" and d.name or key
+	return tostring(W.Full and W.Full(name) or name)
+end
+function NS.crewLead()
+	local t = GetTime()
+	if t == leadLook then return lead end
+	leadLook = t
+	local now
+	if call("DriverBeacon", W.DriverBeacon) == nil then
+		local key = dr("SeenThrough")
+		if type(key) ~= "string" and dr("IsCaptain") == false and dr("NetDriver") ~= true then key = dr("CaptainKey") end
+		if type(key) == "string" and key ~= W.myKey then now = { key = key, name = NS.nameOf(key) } end
+	else leadAt = -1000 end -- (riders see mine: at once)
+	if now then lead, leadAt = now, t elseif t - leadAt > LEAD_HOLD then lead = nil end
+	return lead
+end
+end
+-- The crew's shift as this window's Wuber logged it: { rides, copper, mine, mineCopper, by = { { name, rides, copper, me } }, bars = { { mine, all } } }
+function NS.crewShift(sum, bars)
+	local start, out, by, now = type(sum) == "table" and tonumber(sum.start) or nil, { rides = 0, copper = 0, mine = 0, mineCopper = 0, by = {}, bars = {}, hour = 0 }, {}, time()
+	for i = 1, bars do out.bars[i] = { 0, 0 } end
+	local l = W.db and W.db.drive and W.db.drive.log
+	local function read(list, mine)
+		for i = type(list) == "table" and #list or 0, 1, -1 do
+			local f = {}
+			for x in (tostring(list[i]) .. ","):gmatch("([^,]*),") do f[#f + 1] = x end
+			local at, copper = tonumber(f[1]), tonumber(f[2]) or 0
+			if not at or at < now - 3600 and at < (start or now) then return end
+			local ride = f[7] ~= "0" and 1 or 0
+			local id = bars - math.floor((now - at) / 300)
+			if ride == 1 and id >= 1 and id <= bars then
+				out.hour = out.hour + 1
+				out.bars[id][2] = out.bars[id][2] + 1
+				if mine then out.bars[id][1] = out.bars[id][1] + 1 end
+			end
+			if start and at >= start then
+				local k = mine and "*me" or f[5] or "?"
+				local e = by[k]
+				if not e then
+					e = { name = mine and tostring(W.Full and W.Me and W.Full(W.Me()) or "?") or NS.nameOf(k), rides = 0, copper = 0, me = mine or nil }
+					by[k], out.by[#out.by + 1] = e, e
+				end
+				e.rides, e.copper = e.rides + ride, e.copper + copper
+				out.rides, out.copper = out.rides + ride, out.copper + copper
+				if mine then out.mine, out.mineCopper = out.mine + ride, out.mineCopper + copper end
+			end
+		end
+	end
+	if type(l) == "table" then read(l.rides, true) read(l.team, false) end
+	table.sort(out.by, function(a, b) if a.copper ~= b.copper then return a.copper > b.copper end return a.name < b.name end)
+	return out
+end
 -- Wuber's figures of the shift, with the crew's in mine. Wuber's own table isn't changed.
 function NS.shiftSum(sum)
-	if type(sum) ~= "table" or not NS.crewOn() then return sum end
+	if type(sum) ~= "table" or not (NS.crewOn() or NS.crewLead()) then return sum end
 	local out = {}
 	for k, v in pairs(sum) do out[k] = v end
 	out.rides, out.copper = (tonumber(sum.rides) or 0) + (tonumber(sum.crewRides) or 0), (tonumber(sum.copper) or 0) + (tonumber(sum.crewCopper) or 0)
@@ -765,11 +826,13 @@ local function readEarnings()
 	if not earnDirty and t - earnAt < EARN_TTL then return end
 	earnDirty, earnAt = false, t
 	local since = dr("DayStart")
-	local tot = since and dr("LogTotals", since, NS.crewOn() and "crew" or "me") or nil
-	local shift = NS.shiftSum(dr("ShiftSummary"))
+	local tot = since and dr("LogTotals", since, (NS.crewOn() or NS.crewLead()) and "crew" or "me") or nil
+	local raw = dr("ShiftSummary")
+	local shift = NS.shiftSum(raw)
 	earn = {
 		today = tot, todayRate = tot and perHour(tot.copper, (tot.open or 0) * 60) or nil,
 		shift = shift, shiftRate = shift and perHour(shift.copper, shift.open) or nil,
+		crew = NS.crewLead() and NS.crewShift(raw, 12) or nil,
 	}
 end
 
@@ -1321,6 +1384,7 @@ end
 -- The words and colour of the banner, and whether it is a verdict.
 local function verdict(m)
 	local s = m.share
+	if m.crew then return L["IN A CREW"], GREY, false end
 	if #s.list < 2 then
 		return m.status == "OPEN" and L["NO RIVALS TO COMPARE"] or L["OPEN TO MEASURE"], GREY, false
 	end
@@ -1454,6 +1518,13 @@ local function readyLight(m, beacon)
 	end
 	if dr("IsPaused") == true then return light("PAUSED", AMBER, L["You paused: no new riders."]) end
 	if dr("CrewShort") == true then return light(L["CLICKERS"], RED, AUTO_WHY.crew[2]) end
+	if m.crew then
+		local own = dr("IsWarlock") == true and dr("CantSummon", W.myKey) ~= true and tonumber(dr("Shards")) or nil
+		local all, _, unknown = NS.crewShards()
+		if own == 0 then return light(L["0 SHARDS"], AMBER, L["You have no soul shards left, so others in the crew have to summon."]) end
+		if all and not unknown and all <= SHARDS_LOW then return light(all .. (all == 1 and L[" SHARD"] or L[" SHARDS"]), AMBER, L["Your crew's soul shards are running low."]) end
+		return light(L["YES"], GREEN, (L["You're in %s's crew. Riders book %s, and you help."]):format(m.crew.name, m.crew.name))
+	end
 	if dr("CanInvite") == false then return light(L["NO LEAD"], RED, L["Nobody in your crew can invite: you or a crew Warlock must lead the group."]) end
 	if not beacon then return light(L["NOT LISTED"], RED, L["Riders can't see you: check Wuber's Drive screen."]) end
 	if beacon.state == "paused" then return light("PAUSED", RED, L["Riders see you as paused: check Wuber's Drive screen."]) end
@@ -1715,6 +1786,8 @@ local function readMe()
 	m.listed = beacon ~= nil
 	m.beacon = beacon -- (2.9.0: the radar reads my queue from it)
 	m.status = readStatus(m, beacon)
+	m.crew = NS.crewLead()
+	if (m.crew and m.crew.key) ~= NS.leadWas then NS.leadWas, earnDirty = m.crew and m.crew.key, true end -- (the crew's figures, or mine again, at once)
 	m.place = myPlace(beacon)
 	NS.scan(m, beacon and beacon.price or dr("EffectivePrice"), rivalsAt)
 	track(m, beacon)
@@ -1915,6 +1988,7 @@ local function read()
 			m.bestWhy = L["Nobody else heard here so far. The solo price comes up in "] .. math.ceil(left) .. L[" seconds."]
 		end
 	end
+	if m.crew then lock = (L["%s leads this crew and sets its price."]):format(m.crew.name) end
 	if lock then m.best, m.bestWhy, m.solo = nil, lock, nil end
 	if NS.judgePrice and m.best and not m.solo and dr("WuberHourActive") ~= true then NS.judgePrice(m) end
 	if NS.boost and not lock and dr("WuberHourActive") ~= true then NS.boost(m, beacon) end
@@ -1940,6 +2014,7 @@ local function read()
 	m.places = readPlaces(m)
 	m.places.wanted = readWanted(m)
 	m.lights = { speedLight(m), freeLight(m), readyLight(m, beacon) }
+	if m.crew then NS.crewModel(m) end
 	return m
 end
 
@@ -1981,6 +2056,7 @@ end
 --   lower than the top price: "Raise to X · try it" (2.24.0: "· earned more" once measured, or "Set X · earned more here" when the cheapest's price did better);  dearer than it: "Lower to X · get your share";
 --   from the button's price up to the most that shares: "You're at the top price"; alone here: the solo price.
 local function bestLabel(m, short) -- (short: the narrow glass look)
+	if m.crew then return short and L["Leader sets the price"] or (L["%s sets the price"]):format(m.crew.name), false end
 	if not m.best then return L["Top price: measuring"], false end
 	local p, b = m.price, m.best
 	if m.boost then -- (2.29.0: one 25-silver step)
@@ -2031,17 +2107,18 @@ local function tooltip(owner)
 	tip:ClearLines()
 	tip:AddLine(L["Wuber HUD"], 1, 1, 1)
 	local function pair(a, b) tip:AddDoubleLine(a, b, 0.7, 0.7, 0.7, 1, 1, 1) end
+	if m.crew then tip:AddLine((L["In %s's crew: gold and rides are the whole crew's."]):format(m.crew.name), 0.72, 0.58, 1, true) end
 	if m.pauseWhy then tip:AddLine(m.pauseWhy, AMBER[1], AMBER[2], AMBER[3], true) end
 	local t, s = earn.today, earn.shift
 	if t then pair(L["Today"], coins(t.copper) .. ", " .. t.rides .. L[" rides, "] .. duration((t.open or 0) * 60) .. L[" open"]) end
 	if s then pair(m.status == "OFF" and L["Last shift"] or L["This shift"], coins(s.copper) .. ", " .. s.rides .. L[" rides, "] .. duration(s.open) .. L[" open"]) end
 	local e = m.traffic
 	if e then
-		pair(L["Drivers here"], e.open .. L[" open, "] .. e.busy .. L[" busy"] .. (e.mine and L[" (you included)"] or ""))
+		pair(L["Drivers here"], e.open .. L[" open, "] .. e.busy .. L[" busy"] .. (e.mine and not m.crew and L[" (you included)"] or ""))
 		if e.lo then pair(L["Other open drivers' prices"], range(e.lo, e.hi)) end
 	end
 	NS.coverLine(tip)
-	pair(L["Riders who asked you, last hour"], tostring(m.asks or 0))
+	if not m.crew then pair(L["Riders who asked you, last hour"], tostring(m.asks or 0)) end
 	if m.places.here and m.places.secs >= 300 then pair(L["Rides an hour here, all drivers"], NS.atLeast(m.places.here.rides)) end
 	pair(L["Riders with a bounty here"], (m.riders or 0) .. (m.bLow and (", " .. range(m.bLow, m.bHigh)) or ""))
 	if dr("WuberHourOptedIn") == true then
@@ -2062,6 +2139,7 @@ local function shareTip(owner)
 	local s, tip = model.share, GameTooltip
 	tip:SetOwner(owner, "ANCHOR_RIGHT")
 	tip:ClearLines()
+	if model.crew then NS.crewTip(tip, model) tip:Show() return end
 	if s.view == "price" then
 		tip:AddLine((L["Your share since you set %s (%s ago)"]):format(coins(s.price), duration(time() - (s.since or time()))), 1, 1, 1)
 	else
@@ -2309,7 +2387,7 @@ local function lightTip(owner)
 	local l, s = model.lights[i], model.share
 	tip:SetOwner(owner, "ANCHOR_RIGHT")
 	tip:ClearLines()
-	tip:AddLine(LIGHT_NAMES[i], 1, 1, 1)
+	tip:AddLine(i == 2 and model.crew and L["YOU TOOK"] or LIGHT_NAMES[i], 1, 1, 1)
 	local function pair(a, b) tip:AddDoubleLine(a, b, 0.7, 0.7, 0.7, 1, 1, 1) end
 	tip:AddLine(l.why, l.colour[1], l.colour[2], l.colour[3], true)
 	if i == 1 then
@@ -2320,12 +2398,15 @@ local function lightTip(owner)
 		end
 		if l.others then pair(L["The others here, request to arrival"], l.others .. "s") end
 		tip:AddLine(L["From your last 20 paid summons with nobody else in line. The light shows WAIT when a rider is in your group and you have not started casting: that part is yours."], 0.7, 0.7, 0.7, true)
+	elseif i == 2 and model.crew then
+		tip:AddLine(" ")
+		NS.crewTip(tip, model)
 	elseif i == 2 then
 		pair(L["Listed, last hour you were open"], duration(s.watched))
 		pair(L["Of that, available (nobody ahead or waiting)"], duration(s.free))
 		tip:AddLine(L["Available drivers are offered to riders first. From 70% green, under 50% red."], 0.7, 0.7, 0.7, true)
 	else
-		pair(L["Requests turned away, last hour"], tostring(s.turned))
+		if not model.crew then pair(L["Requests turned away, last hour"], tostring(s.turned)) end
 		local shards, who = NS.crewShards()
 		if shards and #who > 1 then
 			pair(L["Soul shards, everyone who can summon"], tostring(shards))
@@ -2649,6 +2730,16 @@ local function chartTip(owner)
 	local m, tip = model, GameTooltip
 	tip:SetOwner(owner, "ANCHOR_RIGHT")
 	tip:ClearLines()
+	if model.crew then
+		tip:AddLine(L["The crew's paid rides, last hour"], 1, 1, 1)
+		local a, b = 0, 0
+		for _, v in ipairs(model.crew.shift.bars or {}) do a, b = a + v[1], b + v[2] end
+		tip:AddDoubleLine(L["Paid to you"], tostring(a), 0.7, 0.7, 0.7, 1, 1, 1)
+		tip:AddDoubleLine(L["The whole crew"], tostring(b), 0.7, 0.7, 0.7, 1, 1, 1)
+		tip:AddLine(L["Each bar is 5 minutes."], 0.7, 0.7, 0.7, true)
+		tip:Show()
+		return
+	end
 	tip:AddLine(L["Rides here, last hour"], 1, 1, 1)
 	local mine, all = 0, 0
 	for _, v in ipairs(byBlock(m.place)) do mine, all = mine + v[1], all + v[2] end
@@ -2881,7 +2972,10 @@ function NS.hereList(m)
 		out[#out + 1] = { d = d, name = d.name or "?", got = got, total = d.rank, ago = saw and sec or nil, price = d.price,
 			unknown = d.rank == nil and got == 0 }
 	end
-	if m.place and m.status ~= "OFF" then
+	if m.crew and m.place then -- (the crew is one driver to the riders: the one who leads, with everybody's rides)
+		local d = type(W.drivers) == "table" and W.drivers[m.crew.key]
+		out[#out + 1] = { me = true, name = m.crew.name, got = m.crew.shift and m.crew.shift.hour or 0, total = type(d) == "table" and tonumber(d.rank) or nil, price = m.price }
+	elseif m.place and m.status ~= "OFF" then
 		out[#out + 1] = { me = true, name = L["You"], got = math.floor((all[ME] or 0) + 0.5), total = tonumber(dr("RankCount")), price = m.price }
 	end
 	table.sort(out, function(a, b)
@@ -2938,7 +3032,7 @@ function NS.hereDraw(panel, m)
 		local r, e = line(i), i <= most + 1 and list[i - 1 + from] or nil
 		if e then
 			local c = e.me and { 0.72, 0.58, 1 } or WHITE
-			put_(r.name, e.me and L["You"] or NS.driverName(e.d), c)
+			put_(r.name, e.me and e.name or NS.driverName(e.d), c)
 			put_(r.got, e.unknown and L["not known"] or tostring(e.got), e.got > 0 and GREEN or soft)
 			put_(r.total, e.total and tostring(e.total) or "-", soft)
 			put_(r.last, e.me and "" or ago(e.ago), soft)
@@ -3005,10 +3099,36 @@ local function drawRows(rows_, more, m, most, fixed, top, line)
 	return shown + (extra and 1 or 0)
 end
 
+-- (2.52.0) The crew view's own figures, in the places of those that are the leader's
+function NS.crewModel(m)
+	local c = earn.crew or { rides = 0, copper = 0, mine = 0, mineCopper = 0 }
+	m.top = nil
+	m.crew.part = c.copper > 0 and c.mineCopper / c.copper or nil
+	m.crew.shift = c
+	m.crew.mood = (L["Riders book %s, who leads this crew: the share and the price are on that HUD. You took %d of the crew's %d rides this shift."]):format(m.crew.name, c.mine, c.rides)
+	m.lights[2] = { value = math.floor(c.mineCopper / 10000 + 0.5) .. L[" gold"], colour = c.mineCopper > 0 and GREEN or GREY, why = L["What riders paid to this character this shift."] }
+	local n = 0
+	for _, x in pairs(type(W.Drive) == "table" and type(W.Drive.customers) == "table" and W.Drive.customers or {}) do
+		local st = type(x) == "table" and not x.crewRide and x.state
+		if st == "queued" or st == "invited" or st == "joined" or st == "summoning" then n = n + 1 end
+	end
+	m.crew.line = n
+end
+-- Who in the crew was paid what this shift
+function NS.crewTip(tip, m)
+	local c = m.crew.shift
+	tip:AddLine((L["%s's crew, this shift"]):format(m.crew.name), 1, 1, 1)
+	for _, e in ipairs(c and c.by or {}) do
+		tip:AddDoubleLine(e.name, coins(e.copper) .. ", " .. e.rides .. (e.rides == 1 and L[" ride"] or L[" rides"]), 0.8, 0.8, 0.8, 1, 1, 1)
+	end
+	if not c or c.rides == 0 then tip:AddLine(L["No rides paid yet."], 0.7, 0.7, 0.7) end
+	tip:AddLine(L["As this window's Wuber heard it. Your share, the price and being listed are the leader's: they come back here when riders book you."], 0.7, 0.7, 0.7, true)
+end
 local function drawDash(f, m)
 	local s = m.share
+	local crew = m.crew
 	local where = m.place and tostring(W.PlaceLabel(m.place)) or nil
-	ink(f.state.label, STATUS_WORD[m.status] .. (where and (" · " .. where) or ""), STATUS[m.status])
+	ink(f.state.label, (crew and m.status == "OPEN" and L["Crew"] or STATUS_WORD[m.status]) .. (where and (" · " .. where) or ""), STATUS[m.status])
 
 	local title, colour, sure = verdict(m)
 	local c = f.share
@@ -3021,16 +3141,25 @@ local function drawDash(f, m)
 	ink(c.word, sentence(title), colour)
 	c.rides:SetText((#s.list > 1 and (s.mine .. L[" of "] .. s.total .. L[" rides"]) or (s.mine .. (s.mine == 1 and L[" ride"] or L[" rides"])))
 		.. (s.view == "price" and L[" · this price"] or ""))
+	if crew then
+		c.gauge.set(crew.part, nil, "accent")
+		ink(c.part, crew.part and percent(crew.part) or "-", WHITE)
+		ink(c.fair, L["paid to you"], GREY)
+		ink(c.word, (L["%s's crew"]):format(crew.name), WHITE)
+		c.rides:SetText((L["you %d of %d rides"]):format(crew.shift.mine, crew.shift.rides))
+	end
 
+	f.lights[2].name:SetText(crew and L["You took"] or L["Available"])
 	for i, l in ipairs(m.lights) do ink(f.lights[i].value, #l.value > 4 and l.value or sentence(l.value), l.colour) end
 
 	c = f.chart
-	local data, top = byBlock(m.place), 4
-	for _, v in ipairs(data) do top = math.max(top, v[2]) end
+	local data, top = crew and crew.shift.bars or byBlock(m.place), 4
+	c.title:SetText(crew and L["Crew rides, 1 hour"] or L["Rides, last hour"])
+	for _, v in ipairs(data or {}) do top = math.max(top, v[2]) end
 	local lr, lg, lb = T.RGB("line")
 	local ar, ag, ab = T.RGB("accent")
 	local cr, cg, cb = T.RGB("card")
-	for i, v in ipairs(data) do
+	for i, v in ipairs(data or {}) do
 		local b = c.bars[i]
 		b.rest:SetHeight(math.max(2, BAR_H * v[2] / top))
 		if v[2] > 0 then b.rest:SetColorTexture(cr + (ar - cr) * 0.35, cg + (ag - cg) * 0.35, cb + (ab - cb) * 0.35, 1) else b.rest:SetColorTexture(lr, lg, lb, 1) end
@@ -3041,12 +3170,19 @@ local function drawDash(f, m)
 	local here = m.places.here
 	c.pace:SetText(here and m.places.secs >= 300 and (NS.atLeast(here.rides) .. L[" an hour here"]) or L["measuring"])
 	c.key:SetText(T.Code and (T.Code("accent") .. L["You|r and others"]) or L["You and others"])
+	if crew then
+		c.pace:SetText((crew.shift.hour or 0) .. L[" paid"])
+		c.key:SetText(T.Code and (T.Code("accent") .. L["You|r and crew"]) or L["You and crew"])
+	end
 
 	local lines = f.info.lines
-	ink(lines[1].value, (m.price and coins(m.price) or "-") .. (m.status == "OPEN" and not m.listed and L[" (not listed)"] or ""), m.listed and WHITE or GREY)
+	ink(lines[1].value, (m.price and coins(m.price) or "-") .. (m.status == "OPEN" and not m.listed and not crew and L[" (not listed)"] or ""), (m.listed or crew) and WHITE or GREY)
+	lines[1].label:SetText(crew and L["Crew's price"] or L["Your price"])
+	lines[3].label:SetText(crew and L["In line"] or L["Asked you"])
 	local e = m.traffic
 	ink(lines[2].value, e and (L["%d open, %d busy, %d waiting"]):format(e.open, e.busy, e.waiting) or L["nobody heard here"], NS.partial() and AMBER or e and WHITE or GREY)
 	ink(lines[3].value, m.asks .. L[" in the last hour"], m.asks > 0 and WHITE or GREY)
+	if crew then ink(lines[3].value, crew.line == 0 and L["nobody"] or crew.line .. (crew.line == 1 and L[" rider"] or L[" riders"]), crew.line > 0 and WHITE or GREY) end
 	local p = m.places
 	if p.better then
 		ink(lines[4].value, "", GREEN)
@@ -3158,7 +3294,7 @@ end
 local function drawGlass(f, m)
 	local s = m.share
 	local where = m.place and tostring(W.PlaceLabel(m.place)) or nil
-	ink(f.state, STATUS_WORD[m.status] .. (where and (" · " .. where) or ""), STATUS[m.status], true)
+	ink(f.state, (m.crew and m.status == "OPEN" and L["Crew"] or STATUS_WORD[m.status]) .. (where and (" · " .. where) or ""), STATUS[m.status], true)
 	ink(f.big, bigRate(earn.shiftRate), WHITE, true)
 	f.hour:SetText(m.status == "OFF" and L["gold an hour, last shift"] or L["gold an hour, this shift"])
 
@@ -3177,6 +3313,14 @@ local function drawGlass(f, m)
 	ink(f.share.you, compare and (L["You "] .. percent(s.share or 0) .. L[" of "] .. s.total) or L["No share yet"], sure and colour or WHITE, true)
 	f.share.fair:SetText(compare and (L["Fair "] .. percent(s.fair or 0)) or "")
 
+	if m.crew then
+		local part = m.crew.part or 0
+		f.share.bar:SetWidth(math.max(1, w * math.min(1, part)))
+		f.share.bar:SetShown(part > 0)
+		f.share.mark:Hide()
+		ink(f.share.you, (L["You took %d of %d rides"]):format(m.crew.shift.mine, m.crew.shift.rides), WHITE, true)
+		f.share.fair:SetText("")
+	end
 	local speed, e = m.lights[1], m.traffic
 	ink(f.nums[1], #speed.value > 4 and speed.value or sentence(speed.value), speed.colour, true)
 	ink(f.nums[2], m.price and coins(m.price) or "-", WHITE, true)
@@ -3463,7 +3607,9 @@ local function draw()
 	local title, colour, sure = verdict(m)
 	put(w.big, title, colour)
 	w.bg:SetColorTexture(colour[1] * 0.25, colour[2] * 0.25, colour[3] * 0.25, 1)
-	if #s.list > 1 then
+	if m.crew then
+		put(w.small, (L["%s's crew: you took %d of %d rides"]):format(m.crew.name, m.crew.shift.mine, m.crew.shift.rides), WHITE)
+	elseif #s.list > 1 then
 		put(w.small, (L["You: %d of %d rides (%s) - fair: %s"]):format(s.mine, s.total, percent(s.share or 0), percent(s.fair or 0)), WHITE)
 	else
 		put(w.small, s.mine == 1 and L["You: 1 ride"] or L["You: "] .. s.mine .. L[" rides"], GREY)
@@ -3474,14 +3620,15 @@ local function draw()
 	w.fill:SetShown(part > 0)
 	for i, l in ipairs(m.lights) do
 		local box = f.lights[i]
+		if i == 2 then put(box.name, m.crew and L["YOU TOOK"] or LIGHT_NAMES[2], GREY) end
 		put(box.value, l.value, l.colour)
 		box.bg:SetColorTexture(l.colour[1] * 0.25, l.colour[2] * 0.25, l.colour[3] * 0.25, 1)
 	end
 	put(f.today.value, rate(earn.todayRate), GOLD)
 	f.shift.label:SetText(m.status == "OFF" and L["Last shift"] or L["Shift"])
 	put(f.shift.value, rate(earn.shiftRate), GOLD)
-	put(f.place.value, (m.place and tostring(W.PlaceLabel(m.place)) or L["Unknown"]) .. (m.listed and "" or L[" (not listed)"]), m.listed and WHITE or GREY)
-	put(f.price.value, m.price and coins(m.price) or "-", m.listed and WHITE or GREY)
+	put(f.place.value, (m.place and tostring(W.PlaceLabel(m.place)) or L["Unknown"]) .. ((m.listed or m.crew) and "" or L[" (not listed)"]), (m.listed or m.crew) and WHITE or GREY)
+	put(f.price.value, m.price and coins(m.price) or "-", (m.listed or m.crew) and WHITE or GREY)
 	local e = m.traffic
 	if e then
 		put(f.traffic.value, (L["%d open, %d busy, %d waiting"]):format(e.open, e.busy, e.waiting), NS.partial() and AMBER or WHITE)
@@ -3847,7 +3994,7 @@ local GREENC, AMBERC, REDC, GREYC = { .35, .9, .45 }, { .95, .7, .25 }, { .92, .
 local STYLE = {
 	fire = { L["On fire"], GREENC, 1.9, 115 }, good = { L["Good flow"], GREENC, 1.2, 85 }, busy = { L["Busy"], AMBERC, .9, 80 },
 	settle = { L["Your price is settling"], AMBERC, .6, 60 }, threat = { L["A cut is on its way"], AMBERC, .7, 70 },
-	slow = { L["Slow"], AMBERC, .5, 55 }, cut = { L["Undercut"], REDC, .35, 45 }, quiet = { L["Quiet everywhere"], GREYC, .3, 40 },
+	crew = { L["Part of the crew"], GREENC, .9, 70 }, slow = { L["Slow"], AMBERC, .5, 55 }, cut = { L["Undercut"], REDC, .35, 45 }, quiet = { L["Quiet everywhere"], GREYC, .3, 40 },
 	paused = { L["Paused"], GREYC, .2, 35 }, hidden = { L["Not visible"], REDC, .2, 35 }, off = { L["Closed"], GREYC, 0, 0 },
 }
 local panel, state, why, sub = nil, "off", "", ""
@@ -3939,6 +4086,7 @@ local function judge(m)
 	if streakAt and t - streakAt > 300 then streak, mult = 0, 1 end
 	sub = (L["Your rides, 15 min: %d of %d here  \194\183  fair %d%%"]):format(#mine, all, math.floor(fair * 100 + .5))
 	if m.status == "OFF" then state, why = "off", L["You're not open, so no rider can book you."]
+	elseif m.crew then state, why, sub = "crew", m.crew.mood, ""
 	elseif not m.listed then state, why = "hidden", L["Wuber isn't listing you to riders right now. Try the menu's Diagnose."]
 	elseif m.status == "PAUSED" then state, why = "paused", L["Paused: riders see you at the end of their list."]
 	elseif b and not amFree(b) then
@@ -8038,7 +8186,8 @@ local function build()
 			lit(b, b.id == sid)
 			if b.id == sid then blurb = NS.STYLES[i].blurb end
 		end
-		f.blurb:SetText(blurb or (sid == "custom" and L["Custom: your own mix. Pick a style to set everything at once."] or L["Pick a style to set the price steps and gifts in one click."]))
+		local led = NS.crewLead()
+		f.blurb:SetText(led and (L["%s leads this crew. Your price steps wait until you lead one."]):format(led.name) or blurb or (sid == "custom" and L["Custom: your own mix. Pick a style to set everything at once."] or L["Pick a style to set the price steps and gifts in one click."]))
 		local sp = NS.styleSteps()
 		for _, b in ipairs(f.stepChips) do lit(b, sp[b.key] == true) end
 		for _, b in ipairs(f.every) do lit(b, b.v == (tonumber(d.every) or 0)) end

@@ -1,5 +1,9 @@
 # Changelog
 
+## Wuber HUD 2.52.0 (not on CurseForge yet)
+
+- New: a crew view. When you're in somebody's crew, the HUD shows the crew's shift, what you were paid, who took what, who is in line and whether you're ready to summon, instead of a share and a price that only the leader has. It switches by itself, and back when riders book you
+
 ## Wuber HUD 2.51.0 (not on CurseForge yet)
 
 - Soul Shards are now those of everyone in your crew who can summon, not only your own: in the tablet's battery, the Ready light and the price steps. Hover over Ready to see who has how many
