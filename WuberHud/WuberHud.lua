@@ -2460,6 +2460,16 @@ local function ink(fs, value, c, fixed)
 	fs:SetText(value)
 	fs:SetTextColor(rgb(c, fixed))
 end
+-- (2.50.1) A place name and what follows it, in `room`: a name too long is cut short, never the gold behind it (a coin cut off shows as "|").
+function NS.wide(fs) return tonumber(fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()) or 0 end
+function NS.fit(fs, before, name, after, room)
+	fs:SetText(before .. name .. after)
+	local cut = name
+	while NS.wide(fs) > room and #cut > 3 do
+		cut = cut:gsub("[^\128-\191][\128-\191]*$", "") -- (a whole letter, accents too)
+		fs:SetText(before .. cut:gsub("%s+$", "") .. "..." .. after)
+	end
+end
 local function sentence(s) return s:sub(1, 1) .. s:sub(2):lower() end
 
 -- Gold, as a bare number ("gold an hour" stands under it): whole from 10 up, else to a tenth. (No coin: the game draws one far too big
@@ -3004,9 +3014,11 @@ local function drawDash(f, m)
 	ink(lines[3].value, m.asks .. L[" in the last hour"], m.asks > 0 and WHITE or GREY)
 	local p = m.places
 	if p.better then
-		ink(lines[4].value, tostring(W.PlaceLabel(p.better.place)) .. " ~" .. gold(p.better.each) .. "/h", GREEN)
+		ink(lines[4].value, "", GREEN)
+		NS.fit(lines[4].value, "", tostring(W.PlaceLabel(p.better.place)), " ~" .. gold(p.better.each) .. "/h", lines[4].value:GetWidth() or 200)
 	elseif p.wanted then
-		ink(lines[4].value, L["Wanted: "] .. tostring(W.PlaceLabel(p.wanted.place)) .. ", " .. coins(p.wanted.low or 0), AMBER)
+		ink(lines[4].value, "", AMBER)
+		NS.fit(lines[4].value, L["Wanted: "], tostring(W.PlaceLabel(p.wanted.place)), ", " .. coins(p.wanted.low or 0), lines[4].value:GetWidth() or 200)
 	else
 		ink(lines[4].value, p.secs < PLACE_SECS and (L["measuring, "] .. duration(p.secs) .. L[" of 15m"]) or L["nowhere clearly better"], GREY)
 	end
@@ -4308,10 +4320,11 @@ local function radarDraw(m)
 			if name then
 				if not row.wanted then named = named + 1 end
 				pin.label:SetText(row.wanted and (L["Wanted: "] .. tostring(W.PlaceLabel(row.place)))
-					or (tostring(W.PlaceLabel(row.place)) .. " · " .. math.floor((row.eachRides or 0) + .5) .. "/driver"))
+					or (tostring(W.PlaceLabel(row.place)) .. " · " .. math.floor((row.eachRides or 0) + .5) .. L["/driver"]))
 				pin.label:SetTextColor(col[1], col[2], col[3])
 				pin.label:ClearAllPoints()
-				pin.label:SetPoint("LEFT", panel.layer, "TOPLEFT", cx + size / 2 + 3, cy)
+				if cx + size / 2 + 3 + NS.wide(pin.label) > MW - 4 then pin.label:SetPoint("RIGHT", panel.layer, "TOPLEFT", cx - size / 2 - 3, cy) -- (no room on the right)
+				else pin.label:SetPoint("LEFT", panel.layer, "TOPLEFT", cx + size / 2 + 3, cy) end
 				pin.label:Show()
 			else pin.label:Hide() end
 		end

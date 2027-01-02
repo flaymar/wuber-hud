@@ -1,5 +1,9 @@
 # Changelog
 
+## Wuber HUD 2.50.1 (not on CurseForge yet)
+
+- Long place names no longer cut off the gold in the Elsewhere line, or run off the edge of the map
+
 ## Wuber HUD 2.50.0 (not on CurseForge yet)
 
 - New: "My crew is all me", for several characters of your own in one crew. Gold a rider pays to any of them counts as yours, in gold an hour, stats, the shift's story and free rides. Turn it on in the settings or with `/wuhud crew on`, on the character that leads the crew. Off until you do

@@ -61,3 +61,12 @@ test("lists: drawing under the map", function()
 	for i = before + 1, #w.frames do local f = w.frames[i] if f.scripts.OnMouseWheel then for _ = 1, 9 do f.scripts.OnMouseWheel(f, -1) end end end
 	ok(shows("11 to 21 of 21, scroll for more"), "the wheel goes to the end and stops") ok(shows("You"), "and there I am")
 end)
+test("lists: a long place name gives way to the gold", function()
+	local w = window()
+	local fs = { SetText = function(f, t) f.t = t end, GetUnboundedStringWidth = function(f) return #f.t * 6 end }
+	w.NS.fit(fs, "", "Ironforge", " ~41/h", 200) eq(fs.t, "Ironforge ~41/h", "it fits: as it is")
+	w.NS.fit(fs, "", "Light's Hope Chapel", " ~41/h", 120) eq(fs.t, "Light's Hop... ~41/h", "cut in the name") ok(#fs.t * 6 <= 120, "and it fits")
+	w.NS.fit(fs, "", "Light's Hope Chapel", " ~41/h", 110) eq(fs.t, "Light's H... ~41/h", "never a space before the dots")
+	w.NS.fit(fs, "", "Zul\195\169\195\169\195\169\195\169", "", 54) ok(not fs.t:find("\195%.") , "no half letters")
+	w.NS.fit(fs, "", "Abcdefgh", " a very long ending indeed", 30) ok(fs.t:find("ending indeed$"), "no endless loop, the ending whole")
+end)
