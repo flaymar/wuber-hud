@@ -1,5 +1,9 @@
 # Changelog
 
+## Wuber HUD 2.56.0 (not on CurseForge yet)
+
+- The walkout: a rider who tipped goes out in a burst of gold coins
+
 ## Wuber HUD 2.55.1 (not on CurseForge yet)
 
 - The price button is readable when you're already at the best price

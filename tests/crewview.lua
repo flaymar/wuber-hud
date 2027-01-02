@@ -135,6 +135,15 @@ test("crew view: the walkout", function()
 	w.lead, w.beacon = nil, { dest = "Stormwind", price = 10000, state = "open" } M.run(8) page.scripts.OnUpdate(page, 2)
 	ok(not st.shown, "the leader keeps the live traffic") eq(#M.errors, 0, "no errors")
 end)
+test("crew view: coins for a tip only", function()
+	local w = window(true) M.run(10) local page = w.NS.trafficFrame() local most
+	local function play(s) for i = 1, s * 5 do M.run(0.2) page.scripts.OnUpdate(page, 0.2) local st = w.NS.walkoutFrame() if st and st.shown then st.scripts.OnUpdate(st, 0.2) end
+		local n = 0 for _, c in ipairs(st and st.coins or {}) do if (c.a or 0) > 0 then n = n + 1 end end most = math.max(most or 0, n) end end
+	play(1) for _, c in ipairs(w.NS.walkoutFrame().coins) do c.SetAlpha = function(self, a) self.a = a end end
+	w.NS.walkoutAdd({ name = "Cat Three", copper = 12500 }) most = 0 play(11) eq(most, 0, "no tip: no coins")
+	w.NS.walkoutAdd({ name = "Dee Four", copper = 12500, tip = true }) most = 0 play(11) ok(most > 30, "a tip: a burst, " .. most) play(2) local left = 0
+	for _, c in ipairs(w.NS.walkoutFrame().coins) do if c.a > 0 then left = left + 1 end end eq(left, 0, "none left behind") eq(#M.errors, 0, "no errors")
+end)
 test("crew view: Elsewhere says whose HUD has it", function()
 	local w = window(true) M.run(30) local n = 0
 	for _, f in ipairs(w.frames) do if f.shown and f.text == "on the leader's HUD" then n = n + 1 end ok(not (f.shown and type(f.text) == "string" and f.text:find("^measuring")), "not that it's measuring") end

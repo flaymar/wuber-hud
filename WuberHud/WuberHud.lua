@@ -5297,6 +5297,15 @@ local function build(page)
 	local function over(file, sub) local t = st.top:CreateTexture(nil, "ARTWORK", nil, sub) t:SetTexture(MEDIA .. file) t:SetBlendMode("ADD") t:SetAlpha(0) return t end
 	st.beam, st.burst, st.bits = over("tb_beam", 1), over("st_glow", 2), {}
 	for i = 1, 16 do st.bits[i] = over("tb_star", 3) st.bits[i].seed = (i * 0.618 + i * i * 0.013) % 1 end
+	st.coins = {} -- (2.56.0) a tip: coins burst out of them
+	for i = 1, 44 do
+		local c = st.top:CreateTexture(nil, "ARTWORK", nil, 3)
+		c:SetTexture(MEDIA .. "st_coin")
+		c:SetAlpha(0)
+		st.coins[i] = c
+	end
+	st.shine = over("st_glow", 2)
+	st.shine:SetVertexColor(GOLD[1], GOLD[2], GOLD[3])
 	st.plate = st.top:CreateTexture(nil, "ARTWORK", nil, 4)
 	st.plate:SetColorTexture(0.05, 0.03, 0.12, 0.82)
 	st.bar = st.top:CreateTexture(nil, "ARTWORK", nil, 5)
@@ -5319,6 +5328,11 @@ local function draw()
 		if now - e.at <= STALE then
 			if e.model and NS.trafficEmpty and NS.trafficEmpty(e.model) then e.model = nil end -- (nothing loaded in it: the small figure walks)
 			e.from, e.pose = now, POSES[math.random(#POSES)]
+			for i, c in ipairs(st.coins) do -- two bursts: a big one as they strike the pose, then another
+				c.go = POSE + (i <= 28 and 0.1 or 0.85) + math.random() * 0.12
+				c.vx, c.vy, c.floor = (math.random() * 2 - 1) * 0.5, 0.75 + math.random() * 0.75, 0.25 + math.random() * 0.13
+				c.spin, c.size = 7 + math.random() * 9, 12 + math.random() * 8
+			end
 			show = e
 			if e.model then
 				e.model:SetParent(st)
@@ -5421,20 +5435,40 @@ local function draw()
 	st.burst:SetPoint("CENTER", st.top, "BOTTOMLEFT", w * 0.5, h * (MARK + 0.12))
 	st.burst:SetSize(w * (0.3 + 0.9 * gate), h * (0.4 + 0.9 * gate))
 	st.burst:SetAlpha(gate * gate * 0.5)
-	for i, b in ipairs(st.bits) do -- sparks up from the portal; a tip: gold coming down over the whole ramp
-		local rain = t and show.tip and t > POSE
-		local life = rain and ((now * 0.55 + b.seed) % 1) or t and t > GATE and (t - GATE) / (LONG - GATE) or nil
+	for i, b in ipairs(st.bits) do -- sparks up from the portal
+		local life = t and t > GATE and (t - GATE) / (LONG - GATE) or nil
 		if life then
-			local x = (b.seed - 0.5)
 			b:ClearAllPoints()
-			if rain then b:SetPoint("CENTER", st.top, "BOTTOMLEFT", w * (0.5 + x * 0.9), h * (0.95 - 0.85 * life))
-			else b:SetPoint("CENTER", st.top, "BOTTOMLEFT", w * (0.5 + x * (0.3 + 0.8 * life)), h * (MARK + (0.22 + (i * 7 % 5) * 0.11) * math.sin(life * math.pi * 0.8))) end
-			local c = rain and GOLD or i % 2 == 0 and VIOLET or WHITE
+			b:SetPoint("CENTER", st.top, "BOTTOMLEFT", w * (0.5 + (b.seed - 0.5) * (0.3 + 0.8 * life)), h * (MARK + (0.22 + (i * 7 % 5) * 0.11) * math.sin(life * math.pi * 0.8)))
+			local c = i % 2 == 0 and VIOLET or WHITE
 			b:SetVertexColor(c[1], c[2], c[3])
-			b:SetSize(rain and 11 or 9, rain and 11 or 9)
-			b:SetAlpha((1 - life) * (rain and live or 1))
+			b:SetSize(9, 9)
+			b:SetAlpha(1 - life)
 		else b:SetAlpha(0) end
 	end
+	-- the coins: thrown up and out from their chest, falling, one bounce on the ramp, then gone
+	local chest, G = h * MARK + h * 0.66 * 0.42, 2.7
+	for _, c in ipairs(st.coins) do
+		local age = t and show.tip and t - c.go or -1
+		if age >= 0 and age < 2.4 then
+			local fall = (c.vy + math.sqrt(c.vy * c.vy + 2 * G * math.max(0, chest / h - c.floor))) / G -- s until it lands
+			local up, y = c.vy * 0.38, nil
+			local bounce = 2 * up / G
+			if age < fall then y = chest / h + c.vy * age - G * age * age / 2
+			elseif age < fall + bounce then local k = age - fall y = c.floor + up * k - G * k * k / 2
+			else y = c.floor end
+			local flying = math.min(age, fall) + math.max(0, math.min(age - fall, bounce)) * 0.4
+			c:ClearAllPoints()
+			c:SetPoint("CENTER", st.top, "BOTTOMLEFT", w * (0.5 + c.vx * flying), h * y)
+			c:SetSize(c.size * math.max(0.18, math.abs(math.cos(math.min(age, fall + bounce) * c.spin))), c.size) -- (turning in the air)
+			c:SetAlpha(math.min(1, (2.4 - age) / 0.5))
+		else c:SetAlpha(0) end
+	end
+	local pop = t and show.tip and math.max(0, 1 - math.abs(t - POSE - 0.2) / 0.3, 0.7 - math.abs(t - POSE - 0.95) / 0.3) or 0
+	st.shine:ClearAllPoints()
+	st.shine:SetPoint("CENTER", st.top, "BOTTOMLEFT", w * 0.5, chest)
+	st.shine:SetSize(w * (0.15 + 0.35 * pop), w * (0.15 + 0.35 * pop))
+	st.shine:SetAlpha(pop * 0.7)
 	-- the screen along the bottom: who's on the ramp, or who's next
 	local slide = t and math.min(ease((t - 0.4) / 0.5), ease((LONG - 0.1 - t) / 0.4)) or 1
 	local c = t and show.bio and show.bio.colour or VIOLET
