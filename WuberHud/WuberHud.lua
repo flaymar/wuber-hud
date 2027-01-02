@@ -725,14 +725,48 @@ local function readStatus(m, beacon)
 	return "OPEN"
 end
 
+-- (2.50.0) My crew is all me: several characters of mine in one crew (WuberHudDB.crewMine; /wuhud crew on, on the one who leads it).
+-- Then gold a rider pays to any of them counts as paid to me, in the gold, the stats, the story and the free rides. Off by default, as a
+-- crew can be other people with their own gold. Only the crew's captain counts it, so two windows never both do.
+function NS.crewOn() return type(WuberHudDB) == "table" and WuberHudDB.crewMine == true and dr("IsCaptain") ~= false end
+function NS.crewSet(word)
+	word = tostring(word or ""):lower():gsub("%s+", "")
+	if word == "on" or word == "off" then
+		WuberHudDB.crewMine = word == "on" or nil
+		earnDirty = true
+		refresh()
+	end
+	if not WuberHudDB.crewMine then return NS.say(L["Your crew's gold is theirs: only gold paid to this character counts. /wuhud crew on if the whole crew is you."]) end
+	if dr("IsCaptain") == false then return NS.say(L["Your crew is all you, but this character doesn't lead it, so nothing is added here. Set it on the one who leads."]) end
+	NS.say(L["Your crew is all you: gold a rider pays to any of them counts as yours. /wuhud crew off undoes it."])
+end
+function NS.ours(mine) return mine ~= false or NS.crewOn() end
+-- Wuber's figures of the shift, with the crew's in mine. Wuber's own table isn't changed.
+function NS.shiftSum(sum)
+	if type(sum) ~= "table" or not NS.crewOn() then return sum end
+	local out = {}
+	for k, v in pairs(sum) do out[k] = v end
+	out.rides, out.copper = (tonumber(sum.rides) or 0) + (tonumber(sum.crewRides) or 0), (tonumber(sum.copper) or 0) + (tonumber(sum.crewCopper) or 0)
+	out.crewRides, out.crewCopper = 0, 0
+	return out
+end
+-- The lines of Wuber's ride log that are mine: "time,copper,name,dest,how,price[,first]"; the crew's, "time,copper,name,dest,cashier,payee[,first]",
+-- only when they count, as fn(line, true).
+function NS.rideLines(fn)
+	local l = W.db and W.db.drive and W.db.drive.log
+	if type(l) ~= "table" then return end
+	for _, line in ipairs(type(l.rides) == "table" and l.rides or {}) do fn(tostring(line), false) end
+	if NS.crewOn() then for _, line in ipairs(type(l.team) == "table" and l.team or {}) do fn(tostring(line), true) end end
+end
+
 -- The ride log is read line by line, so only when something was logged, or every EARN_TTL seconds.
 local function readEarnings()
 	local t = GetTime()
 	if not earnDirty and t - earnAt < EARN_TTL then return end
 	earnDirty, earnAt = false, t
 	local since = dr("DayStart")
-	local tot = since and dr("LogTotals", since, "me") or nil
-	local shift = dr("ShiftSummary")
+	local tot = since and dr("LogTotals", since, NS.crewOn() and "crew" or "me") or nil
+	local shift = NS.shiftSum(dr("ShiftSummary"))
 	earn = {
 		today = tot, todayRate = tot and perHour(tot.copper, (tot.open or 0) * 60) or nil,
 		shift = shift, shiftRate = shift and perHour(shift.copper, shift.open) or nil,
@@ -5182,7 +5216,7 @@ W.Listen("DRIVE_STATE", function(c)
 	if md then preload[W.Key(c.name)] = { m = md, at = GetTime() } end
 end)
 W.Listen("DRIVE_PAID", function(rider, copper, tipped, _, mine)
-	if mine == false or (tonumber(copper) or 0) <= 0 then return end
+	if not NS.ours(mine) or (tonumber(copper) or 0) <= 0 then return end
 	local pm = type(rider) == "string" and W.Key and preload[W.Key(rider)]
 	if pm then preload[W.Key(rider)] = nil end
 	if pm and GetTime() - pm.at > 300 then pm = nil end
@@ -6141,8 +6175,14 @@ local function regs()
 	return WuberHudDB.regularRides
 end
 W.Listen("DRIVE_PAID", function(name, copper, _, _, mine, _, price)
-	if type(WuberHudDB) ~= "table" or mine == false then return end
+	if type(WuberHudDB) ~= "table" or not NS.ours(mine) then return end
 	local m, paid = NS.model, tonumber(price) or 0
+	if mine == false and paid > 0 and type(name) == "string" then -- (Wuber's crew lines hold no price: kept here)
+		local kept, from = WuberHudDB.crewPaid, time() - KEEP_DAYS * 86400
+		if type(kept) ~= "table" then kept = {} WuberHudDB.crewPaid = kept end
+		while kept[1] and ((tonumber(kept[1].t) or 0) < from or #kept >= 3000) do table.remove(kept, 1) end
+		kept[#kept + 1] = { t = time(), n = W.Key(name), p = paid }
+	end
 	local ask = type(m) == "table" and tonumber(m.price) or nil
 	if not ask or paid <= 0 or paid >= ask or type(name) ~= "string" then return end
 	local list, cut = regs(), time() - KEEP_DAYS * 86400
@@ -6159,6 +6199,18 @@ local function askedFor(at, name, price)
 		if e.n == key and e.p == price and math.abs((tonumber(e.t) or 0) - at) <= 300 then return tonumber(e.ask) or price end
 	end
 	return price
+end
+
+-- The price of a ride the crew was paid for: the kept one; for one from before, the gold itself when I asked exactly that there that day.
+local function crewPrice(at, name, place, copper)
+	local kept, k = WuberHudDB.crewPaid, name and W.Key(name)
+	for i = type(kept) == "table" and #kept or 0, 1, -1 do
+		local e = kept[i]
+		if (tonumber(e.t) or 0) < at - 60 then break end
+		if e.n == k and math.abs((tonumber(e.t) or 0) - at) <= 5 then return tonumber(e.p) end
+	end
+	local day = ptime()[date("%Y%m%d", at)]
+	return type(day) == "table" and day[place .. "|" .. copper] and copper or nil
 end
 
 -- { [place] = { name, rides, copper, prices = { [price] = { price, rides, copper, sec } } } } for the last `days`
@@ -6186,6 +6238,19 @@ local function gather(days)
 			end
 		end
 	end
+	NS.rideLines(function(line, crew)
+		if not crew then return end
+		local f = {}
+		for x in (line .. ","):gmatch("([^,]*),") do f[#f + 1] = x end
+		local at, copper = tonumber(f[1]), tonumber(f[2])
+		if not at or at < from or not copper or not f[4] or f[4] == "" then return end
+		local place = placeName(f[4])
+		local price = crewPrice(at, f[3], place, copper)
+		if not price then return end
+		local p, s = slot(place, askedFor(at, f[3], price))
+		s.copper, p.copper = s.copper + copper, p.copper + copper
+		if f[7] ~= "0" then s.rides, p.rides = s.rides + 1, p.rides + 1 end
+	end)
 	local cut = date("%Y%m%d", from)
 	for day, d in pairs(ptime()) do
 		if day >= cut and type(d) == "table" then
@@ -6213,6 +6278,7 @@ local function gather(days)
 	table.sort(list, function(a, b) return a.copper > b.copper end)
 	return list
 end
+NS.statsOf = gather -- (for the tests)
 
 local function text(parent, size, justify, weight)
 	local fs = T and T.Text(parent, size or "caption", "white", justify or "LEFT", weight or "medium") or NS.text(parent, justify or "LEFT")
@@ -7387,8 +7453,10 @@ function F.start()
 	C_Timer.NewTicker(2, F.tick)
 end
 
-W.Listen("DRIVE_PAID", function(name, copper, _, _, mine)
-	if mine == false or type(WuberHudDB) ~= "table" or type(name) ~= "string" or (tonumber(copper) or 0) <= 0 then return end
+W.Listen("DRIVE_PAID", function(name, copper, _, from, mine)
+	-- (2.50.0: gold the summoner I share free rides with took: they count it and tell me, so it isn't counted here as well)
+	if mine == false and S.on() and from and key(from) == key(S.on()) then return end
+	if not NS.ours(mine) or type(WuberHudDB) ~= "table" or type(name) ~= "string" or (tonumber(copper) or 0) <= 0 then return end
 	local t, k = tally(), key(name)
 	if not k then return end
 	local e = t[k] or { name = name, paid = 0, free = 0 }
@@ -7509,16 +7577,15 @@ local asked = {}
 local function statsLine(name)
 	local d, k = g(), key(name)
 	local from, rides, copper = time() - TALLY_DAYS * 86400, 0, 0
-	local l = W.db and W.db.drive and W.db.drive.log
-	for _, line in ipairs(type(l) == "table" and type(l.rides) == "table" and l.rides or {}) do
-		local at, c, n = tostring(line):match("^(%d+),(%-?%d+),([^,]*)")
+	NS.rideLines(function(line)
+		local at, c, n = line:match("^(%d+),(%-?%d+),([^,]*)")
 		at, c = tonumber(at), tonumber(c)
 		if at and at >= from and n and n ~= "" and key(n) == k then
-			local more = select(7, strsplit(",", tostring(line)))
+			local more = select(7, strsplit(",", line))
 			if more ~= "0" then rides = rides + 1 end
 			copper = copper + math.max(0, c or 0)
 		end
-	end
+	end)
 	local e = tally(d)[k]
 	local free = e and e.free or 0
 	local every = tonumber(d.every) or 0
@@ -8814,7 +8881,7 @@ function NS.notify(kind)
 end
 
 W.Listen("RATING", function(_, _, stars) if (tonumber(stars) or 0) >= 4 then NS.notify("star") end end)
-W.Listen("DRIVE_PAID", function(_, copper, tip, _, mine) if mine ~= false and (tonumber(tip) or 0) > 0 then NS.notify("tip") end end)
+W.Listen("DRIVE_PAID", function(_, copper, tip, _, mine) if NS.ours(mine) and (tonumber(tip) or 0) > 0 then NS.notify("tip") end end)
 W.Listen("DRIVE_BALLER", function() NS.notify("baller") end)
 W.Listen("MILESTONE", function() NS.notify("trophy") end)
 W.Listen("DRIVE_ALERT", function(_, kind) if kind ~= "info" then NS.notify("alert") end end)
@@ -9550,6 +9617,8 @@ local function menuSync()
 	if not menu.solo:HasFocus() then menu.solo:SetText(soloGold()) end
 	local hidden = icon and icon.store().hide
 	menu.icon.t:SetText(hidden and L["Minimap icon: HIDDEN (click to show it)"] or L["Minimap icon: SHOWN (click to hide it)"])
+	menu.crew.t:SetText(WuberHudDB.crewMine and L["My crew is all me: ON"] or L["My crew is all me: OFF"])
+	menu.crew:SetOn(WuberHudDB.crewMine == true)
 	if NS.companionMenu then
 		menu.comp.t:SetText(L["Open the Companion menu (second screen, history)"])
 		menu.comp:SetAlpha(1)
@@ -9652,6 +9721,9 @@ local function buildMenu()
 		menuSync()
 	end)
 	row(f.icon)
+	f.crew = K.button(f, "", WIDE, function() NS.crewSet(WuberHudDB.crewMine and "off" or "on") menuSync() end)
+	K.tip(f.crew, L["My crew is all me"], L["For several characters of your own in one crew. Gold a rider pays to any of them counts as yours: gold an hour, stats, the shift's story, free rides and the Companion's history. Set it on the character that leads the crew."])
+	row(f.crew)
 	f.comp = K.button(f, "", WIDE, function()
 		if not NS.companionMenu then return end
 		f:Hide()
@@ -9905,7 +9977,7 @@ ticker:SetScript("OnUpdate", function(_, dt)
 end)
 
 W.Listen("DRIVE_PAID", function(name, copper, tip, _, mine, _, price, c)
-	if mine == false or not db() then return end
+	if not NS.ours(mine) or not db() then return end
 	copper = tonumber(copper) or 0
 	if copper <= 0 then return end
 	local s = shiftNow()
@@ -9913,7 +9985,7 @@ W.Listen("DRIVE_PAID", function(name, copper, tip, _, mine, _, price, c)
 	local m = NS.model or {}
 	s.rides[#s.rides + 1] = { t = time(), c = copper, tip = tonumber(tip) or 0, n = name, k = key(name), paid = tonumber(price),
 		ask = tonumber(m.price), best = not m.solo and tonumber(m.best) or nil, top = tonumber(m.top), low = tonumber(m.lowest), evOk = m.evOk or nil,
-		baller = type(c) == "table" and c.baller and true or nil }
+		baller = type(c) == "table" and c.baller and true or nil, crew = mine == false or nil }
 	if #s.rides > 600 then table.remove(s.rides, 1) end
 	if s.unpaid[key(name) or ""] then s.unpaid[key(name)] = nil end
 end)
@@ -9944,12 +10016,11 @@ end
 -- names that paid me before this shift (Wuber's ride log): for first-time riders
 local function knownBefore(start)
 	local out = {}
-	local l = W.db and W.db.drive and W.db.drive.log
-	for _, line in ipairs(type(l) == "table" and type(l.rides) == "table" and l.rides or {}) do
-		local at, _, name = tostring(line):match("^(%d+),(%-?%d+),([^,]*)")
+	NS.rideLines(function(line)
+		local at, _, name = line:match("^(%d+),(%-?%d+),([^,]*)")
 		at = tonumber(at)
 		if at and at < start and name and name ~= "" then out[key(name)] = true end
-	end
+	end)
 	return out
 end
 
@@ -9998,7 +10069,8 @@ local function build(sum, s, demo)
 		end
 	end
 	if demo then firsts, back = s.firsts or 0, s.back or 0 end
-	if tipSum == 0 then for _, r in ipairs(s.rides) do tipSum = tipSum + r.tip end end
+	local all = tipSum == 0 -- (Wuber's tips are only those paid to this character)
+	for _, r in ipairs(s.rides) do if all or r.crew then tipSum = tipSum + r.tip end end
 	local unpaid = 0
 	for _ in pairs(s.unpaid or {}) do unpaid = unpaid + 1 end
 	local bestHour = tonumber(sum.bestHour)
@@ -10863,6 +10935,7 @@ waiter:SetScript("OnUpdate", function(self, dt)
 end)
 
 local function ended(sum)
+	sum = NS.shiftSum(sum)
 	local d = db()
 	if not d then return end
 	local s = shiftNow()
@@ -10935,6 +11008,7 @@ SlashCmdList["WUBERHUD"] = function(msg)
 	end
 	if arg == "share" then return NS.giftShare(rest) end
 	if arg == "scout" then return NS.scoutSet(rest) end
+	if arg == "crew" then return NS.crewSet(rest) end
 	if arg == "focus" then
 		if rest:lower():find("^graphics") or rest:lower():find("^low") then return NS.focusLowSet() end
 		return NS.focus()
@@ -11058,7 +11132,7 @@ SlashCmdList["WUBERHUD"] = function(msg)
 		NS.placeLog(hud)
 		if NS.reset then NS.reset() end
 	else
-		say(L["/wuhud menu: the settings menu (or click the icon on your minimap). /wuhud shows or hides it for now. /wuhud auto: only while driving. /wuhud on: always. /wuhud off: never. /wuhud chat: your whispers beside it. /wuhud log: the log beside it (/wuhud log side right, left, top, bottom or auto; /wuhud radar side ... for the map). /wuhud solo 3g: the price for when you are the only driver. /wuhud focus: only the tablet and Wuber on screen, and back (/wuhud focus graphics: with low graphics meanwhile, or not). /wuhud share Name Surname: one free ride count with your other summoner. /wuhud scout Name Surname: let another character of yours listen for drivers too. /wuhud step exact or 25: the price button's exact price, or round 25 silver steps. /wuhud look dash, glass or plain: how it looks. /wuhud tablet: the main window (HUD plus map, log and chats in one). /wuhud story: your last shift story again (demo, off, on, music off). /wuhud size 150: bigger (70 to 200). /wuhud reset: back to its first place and size."] .. (NS.pair and L[" With the Companion: /wuhud send Name Surname on the driver, /wuhud watch Name Surname on the other; /wuhud history, /wuhud demo, /wuhud calm and /wuhud ping (the sound when your summoner needs a click) there; /wuhud companion opens its menu."] or L[" The view on another account and the history are in the Wuber HUD Companion add-on."]))
+		say(L["/wuhud menu: the settings menu (or click the icon on your minimap). /wuhud shows or hides it for now. /wuhud auto: only while driving. /wuhud on: always. /wuhud off: never. /wuhud chat: your whispers beside it. /wuhud log: the log beside it (/wuhud log side right, left, top, bottom or auto; /wuhud radar side ... for the map). /wuhud solo 3g: the price for when you are the only driver. /wuhud focus: only the tablet and Wuber on screen, and back (/wuhud focus graphics: with low graphics meanwhile, or not). /wuhud share Name Surname: one free ride count with your other summoner. /wuhud crew on: your crew is all you, so gold paid to any of them counts as yours. /wuhud scout Name Surname: let another character of yours listen for drivers too. /wuhud step exact or 25: the price button's exact price, or round 25 silver steps. /wuhud look dash, glass or plain: how it looks. /wuhud tablet: the main window (HUD plus map, log and chats in one). /wuhud story: your last shift story again (demo, off, on, music off). /wuhud size 150: bigger (70 to 200). /wuhud reset: back to its first place and size."] .. (NS.pair and L[" With the Companion: /wuhud send Name Surname on the driver, /wuhud watch Name Surname on the other; /wuhud history, /wuhud demo, /wuhud calm and /wuhud ping (the sound when your summoner needs a click) there; /wuhud companion opens its menu."] or L[" The view on another account and the history are in the Wuber HUD Companion add-on."]))
 		return
 	end
 	refresh()

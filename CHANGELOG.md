@@ -1,5 +1,14 @@
 # Changelog
 
+## Wuber HUD 2.50.0 (not on CurseForge yet)
+
+- New: "My crew is all me", for several characters of your own in one crew. Gold a rider pays to any of them counts as yours, in gold an hour, stats, the shift's story and free rides. Turn it on in the settings or with `/wuhud crew on`, on the character that leads the crew. Off until you do
+
+## Wuber HUD Companion 1.3.0 (not on CurseForge yet)
+
+- The history and the live view count your crew's gold too when "My crew is all me" is on in Wuber HUD
+- The history shows full names, so two characters with the same first name can be told apart
+
 ## Wuber HUD 2.49.1 (not on CurseForge yet)
 
 - Ready for translations. Nothing looks or works differently

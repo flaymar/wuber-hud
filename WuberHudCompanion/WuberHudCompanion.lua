@@ -113,7 +113,7 @@ W.Listen("DRIVE_REMOVED", function(c)
 end)
 W.Listen("DRIVE_PAID", function(name, copper, tip, _, mine)
 	copper, tip = tonumber(copper) or 0, tonumber(tip) or 0
-	if copper <= 0 or mine == false or type(db()) ~= "table" then return end
+	if copper <= 0 or (mine == false and not (NS.ours and NS.ours(mine))) or type(db()) ~= "table" then return end
 	local n, _, best, r = runNow()
 	n = n + 1
 	if type(W.FX) == "table" then n = math.max(n, tonumber(NS.call("FareRun", W.FX.FareRun)) or 0) end
@@ -1166,7 +1166,7 @@ end
 
 -- Mine: Wuber's own word that a rider paid me.
 W.Listen("DRIVE_PAID", function(_, copper, tip, _, mine)
-	if mine == false then return end
+	if mine == false and not (NS.ours and NS.ours(mine)) then return end -- (1.3.0: or paid my crew, when that is all me)
 	addFare(myName(), "own", copper, tip)
 end)
 
@@ -1258,7 +1258,7 @@ function NS.historyLines(arg, maxShown)
 	local t = days[today()]
 	if type(t) == "table" then
 		for char, r in pairs(t) do
-			out[#out + 1] = (L["    today, %s%s: %d fares, %s (%s tips), open %s"]):format(W.Short and W.Short(char) or char,
+			out[#out + 1] = (L["    today, %s%s: %d fares, %s (%s tips), open %s"]):format(W.Full and W.Full(char) or char,
 				r.via == "link" and L[" (via link)"] or "", r.fares, words(r.copper), words(r.tips), hours(r.secs))
 		end
 	end

@@ -164,7 +164,7 @@ end
 
 -- A driver's doings
 function M.book(w, name) local c = { name = name, key = w.W.Key(name), price = 10000, state = "joined" } w.W.Drive.customers[c.key] = c return c end
-function M.pay(w, name, copper, mine) M.fire(w, "DRIVE_PAID", name, copper or 10000, 0, nil, mine ~= false) end
+function M.pay(w, name, copper, mine, from, price) M.fire(w, "DRIVE_PAID", name, copper or 10000, price and math.max(0, (copper or 10000) - price) or 0, from, mine ~= false, "t", price) end
 function M.leave(w) w.W.Drive.customers = {} end
 function M.ride(w, name) -- booked, landed, paid, gone; the next one can count right after
 	local c = M.book(w, name)
