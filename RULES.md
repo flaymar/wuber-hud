@@ -24,7 +24,7 @@ For Wuber HUD and Wuber HUD Companion. Lightly borrowed from Wuber's own project
 5. **Nil-safe.** Wuber may be missing, older, or the Community Edition. Check that a function exists before calling it.
 6. **Secret values.** Anything from chat, units or casts goes through `W.Plain`, `W.Str` or `W.Num` first.
 7. **Combat.** Nothing protected is touched in combat.
-8. **Text for players** goes through `L[...]` (from step 4 on). Write amounts of money with coin icons or the word "gold".
+8. **Text for players** goes through `L["..."]`, as whole sentences with `%s` and `%d` where you can. `Locale.lua` says what stays out. Never use `L` text in a comparison or as a key. Write amounts of money with coin icons or the word "gold".
 
 ## 3. Release checklist
 

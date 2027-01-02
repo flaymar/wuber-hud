@@ -8,6 +8,7 @@
 
 local W, NS = Wuber, WuberHudAPI
 if type(W) ~= "table" or type(NS) ~= "table" then return end
+local L = NS.L or setmetatable({}, { __index = function(_, text) return text end }) -- (l10n) the words players see: the HUD's Locale.lua
 
 ---------------------------------------------------------------------------
 -- The link: a small view of my driver's HUD on another character of mine (another account).
@@ -124,7 +125,7 @@ end)
 -- can say "On Bob: Summon Pancake". The click itself stays here, done by the player.
 local function buttonNow()
 	local check = NS.tradeAlert and NS.tradeAlert() -- (2.12.0: gold far above what the rider owes, from the HUD's trade check)
-	if check then return "alert", check, "look at the trade window before you accept" end
+	if check then return "alert", check, L["look at the trade window before you accept"] end
 	local b = type(W.Drive) == "table" and W.Drive.button
 	local plan = type(b) == "table" and b.plan
 	if type(plan) ~= "table" then return "idle", "", "" end
@@ -170,9 +171,9 @@ function NS.drive(m, earn)
 	if off and GetTime() - offSince >= SETTLED then needs[#needs + 1] = (edge and "edge" or "low") .. off end
 	local need = table.concat(needs, ",")
 	local line = waiting and l[1].why or l[3].colour == NS.colours.r and l[3].why
-		or dear and "Your price is too high to share the bookings."
-		or edge and "Still sharing, but one price cut nearby ends it."
-		or off and (m.solo and "You're the only driver here: you could ask more." or "You could ask more and still share.") or ""
+		or dear and L["Your price is too high to share the bookings."]
+		or edge and L["Still sharing, but one price cut nearby ends it."]
+		or off and (m.solo and L["You're the only driver here: you could ask more."] or L["You could ask more and still share."]) or ""
 	local gap = waiting and URGENT or EVERY
 	if need == lastState and GetTime() - lastSum < gap - 0.5 then return end
 	if need ~= lastState and GetTime() - lastSum < 1 then return end -- (the next look, at most 5 s on, sends it)
@@ -216,9 +217,9 @@ local function drawView()
 	local function colour(k) return stale and C.x or C[k] or C.w end
 	put(view.name, W.Short(db().watch), C.w)
 	put(view.place, last[3], C.x)
-	put(view.big, stale and "NO SIGNAL" or last[5], colour(last[6]))
-	put(view.small, stale and ("Last heard " .. math.floor(age / 60) .. "m " .. math.floor(age % 60) .. "s ago")
-		or ("%s of %s rides (%s) - fair: %s"):format(last[7], last[8], last[9], last[10]), stale and C.x or C.w)
+	put(view.big, stale and L["NO SIGNAL"] or last[5], colour(last[6]))
+	put(view.small, stale and (L["Last heard "] .. math.floor(age / 60) .. L["m "] .. math.floor(age % 60) .. L["s ago"])
+		or (L["%s of %s rides (%s) - fair: %s"]):format(last[7], last[8], last[9], last[10]), stale and C.x or C.w)
 	local bg = colour(last[6])
 	view.bg:SetColorTexture(bg[1] * 0.25, bg[2] * 0.25, bg[3] * 0.25, 1)
 	for i, l in ipairs(view.lights) do
@@ -230,11 +231,11 @@ local function drawView()
 	-- mine beside the shared price: green when they are the same, red when mine is too high to share, else amber
 	local mine, best = tonumber(last[4]) or 0, tonumber(last[20]) or 0
 	local top = tonumber(last[21]) or best
-	put(view.price, "Price " .. NS.coins(mine) .. (best > 0 and (mine == best and "  = shared" or "   Shared " .. NS.coins(best)) or ""),
+	put(view.price, L["Price "] .. NS.coins(mine) .. (best > 0 and (mine == best and L["  = shared"] or L["   Shared "] .. NS.coins(best)) or ""),
 		colour(best == 0 and "w" or mine == best and "g" or mine > top and "r" or "a"))
-	put(view.money, "Shift " .. (shift > 0 and (NS.coins(shift) .. "/h") or "-"), colour("w"))
+	put(view.money, L["Shift "] .. (shift > 0 and (NS.coins(shift) .. "/h") or "-"), colour("w"))
 	local a = not stale and NS.askNow()
-	local line = a and ("On " .. W.Short(db().watch or "your driver") .. ": " .. a.title) or not stale and last[19] or ""
+	local line = a and (L["On "] .. W.Short(db().watch or L["your driver"]) .. ": " .. a.title) or not stale and last[19] or ""
 	put(view.line, line, a and (a.kind == "alert" and C.r or a.wanted and C.g or C.x) or (last[18] or ""):find("[wrp]%a") and C.r or C.a)
 	view.line:SetShown(line ~= "")
 	view:SetHeight(PAD * 2 + LINE * 3 + 88 + (line ~= "" and LINE * 2 or 0))
@@ -242,7 +243,7 @@ end
 
 -- For the lively view (NS.fun): the last S and its age, and until when the edge flashes in which colour; whose it is; a demo on or off.
 function NS.viewNow() return last, heardAt and GetTime() - heardAt or 1000, flashTill, flashColour or NS.colours.r end
-function NS.viewOf() return db().watch or "Your driver" end
+function NS.viewOf() return db().watch or L["Your driver"] end
 
 -- What the driver's big button wants now, as the last A said ({ kind, title, sub, at, wanted }), or nil.
 function NS.askNow()
@@ -289,15 +290,15 @@ local function nag()
 end
 function NS.askSound()
 	db().askSound = db().askSound ~= true or nil
-	NS.say(db().askSound and "A sound plays when your summoner needs a click. /wuhud ping turns it off again."
-		or "No sound when your summoner needs a click (the view still flashes).")
+	NS.say(db().askSound and L["A sound plays when your summoner needs a click. /wuhud ping turns it off again."]
+		or L["No sound when your summoner needs a click (the view still flashes)."])
 end
 function NS.demoOn() return demo ~= nil end
 function NS.viewDemo(on)
 	if on then
 		if demo then return false end
 		demo = { last, heardAt }
-		last, heardAt = { "S", "1", "Stormwind", "7500", "ABOVE YOUR SHARE", "g", "24", "43", "56%", "42%", "25s", "g", "60%", "a", "YES", "g", "462000", "", "", "7500", "7500" }, GetTime()
+		last, heardAt = { "S", "1", "Stormwind", "7500", L["ABOVE YOUR SHARE"], "g", "24", "43", "56%", "42%", "25s", "g", "60%", "a", L["YES"], "g", "462000", "", "", "7500", "7500" }, GetTime()
 	elseif demo then
 		last, heardAt, demo = demo[1], demo[2], nil
 	end
@@ -346,7 +347,7 @@ local function buildView()
 	f.small:SetPoint("TOP", 0, -(PAD + LINE + 23))
 	f.lights = {}
 	local each = (WIDTH - PAD * 2 - 8) / 3
-	for i, name in ipairs({ "SPEED", "AVAILABLE", "READY" }) do -- (1.2.1: was FREE)
+	for i, name in ipairs({ L["SPEED"], L["AVAILABLE"], L["READY"] }) do -- (1.2.1: was FREE)
 		local l, x, y = {}, PAD + (each + 4) * (i - 1), PAD + LINE + 44
 		l.bg = p:CreateTexture(nil, "BACKGROUND", nil, -6)
 		l.bg:SetPoint("TOPLEFT", x, -y)
@@ -464,30 +465,30 @@ function NS.pair(what, name)
 	local other = what == "send" and "watch" or "send"
 	local d = db()
 	if name == "" then
-		NS.say(d[what] and ("/wuhud " .. what .. " is set to " .. d[what] .. ". /wuhud " .. what .. " off stops it.")
-			or ("Add the other character's full name: /wuhud " .. what .. " Name Surname"))
+		NS.say(d[what] and ("/wuhud " .. what .. L[" is set to "] .. d[what] .. L[". /wuhud "] .. what .. L[" off stops it."])
+			or (L["Add the other character's full name: /wuhud "] .. what .. L[" Name Surname"]))
 		return
 	end
 	if name:lower() == "off" then
 		if what == "send" and d.send then NS.drive(nil) end
 		d[what] = nil
 		if what == "watch" then last = nil drawView() end
-		NS.say("/wuhud " .. what .. " is off on this character.")
+		NS.say("/wuhud " .. what .. L[" is off on this character."])
 		return
 	end
 	local key = W.Key(name)
 	if not key or not name:find("%S+[%s%-]+%S+") then
-		NS.say("That needs the full name, first name and surname.")
+		NS.say(L["That needs the full name, first name and surname."])
 		return
 	end
 	if key == W.myKey then
-		NS.say("That's this character. Use the name of the one on your other account.")
+		NS.say(L["That's this character. Use the name of the one on your other account."])
 		return
 	end
 	d[what], awayTill, lastState = name, -1000, nil
 	if what == "watch" then last = nil drawView() end
-	NS.say(what == "send" and ("Sending to " .. name .. " while you drive. On that character type: /wuhud watch " .. W.Full(W.Me()))
-		or ("Watching " .. name .. ". The view shows up when they drive. On that character type: /wuhud send " .. W.Full(W.Me())))
+	NS.say(what == "send" and (L["Sending to "] .. name .. L[" while you drive. On that character type: /wuhud watch "] .. W.Full(W.Me()))
+		or (L["Watching "] .. name .. L[". The view shows up when they drive. On that character type: /wuhud send "] .. W.Full(W.Me())))
 	d[other] = nil -- (a character is one or the other)
 end
 
@@ -533,11 +534,11 @@ local FORGET = 240         -- s after which a ride nothing more is heard of is d
 local SPARKS = 48          -- flying bits at once, at most
 local STEP = 1 / 40        -- s between two frames of it
 local COIN_ART = "Interface\\MoneyFrame\\UI-%sIcon"
-local LEVELS = { { 50, "Legendary" }, { 25, "Unstoppable" }, { 10, "On fire" }, { 5, "On a roll" }, { 2, "Warming up" } }
+local LEVELS = { { 50, L["Legendary"] }, { 25, L["Unstoppable"] }, { 10, L["On fire"] }, { 5, L["On a roll"] }, { 2, L["Warming up"] } }
 local MILES = { 5, 10, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500 }
 local HEAT = { { 0.55, 0.52, 0.68 }, { 1, 0.78, 0.35 }, { 1, 0.62, 0.2 }, { 1, 0.42, 0.18 }, { 0.95, 0.4, 0.95 }, { 1, 0.85, 0.35 } } -- by level, 0 to 5
 local ROAD = { 0.1, 0.37, 0.64, 0.9, 1 } -- how far along the car is: asked, joined, summoning, arrived, paid
-local STAGE = { "wants a summon", "joined the group", "is being summoned", "has arrived", "paid" }
+local STAGE = { L["wants a summon"], L["joined the group"], L["is being summoned"], L["has arrived"], "paid" }
 
 local fun = {}
 NS.fun = fun
@@ -698,7 +699,7 @@ local function build(root)
 	c.place = K.label(c, "caption", "muted", "RIGHT", "medium", "TOPRIGHT", -12, -7, 110)
 	c.big = K.label(c, "display", "white", "RIGHT", "bold", "TOPRIGHT", -12, -20, 114)
 	c.hour = K.label(c, "caption", "muted", "RIGHT", "medium", "TOPRIGHT", -12, -49, 110)
-	c.hour:SetText("gold an hour")
+	c.hour:SetText(L["gold an hour"])
 	c.word = K.label(c, "sub", "white", "RIGHT", "bold", "TOPRIGHT", -12, -65, 116)
 	c.rides = K.label(c, "caption", "muted", "RIGHT", "medium", "TOPRIGHT", -12, -80, 110)
 
@@ -742,7 +743,7 @@ local function build(root)
 
 	ui.cells = {}
 	local each = (w - GAP * 2) / 3
-	for i, name in ipairs({ "Speed", "Price", "Ready" }) do
+	for i, name in ipairs({ L["Speed"], L["Price"], L["Ready"] }) do
 		local l = K.card(ui, PAD + (each + GAP) * (i - 1), 0, each, 38)
 		l.name = K.label(l, "caption", "muted", "CENTER", "medium", "TOP", 0, -5, each - 8)
 		l.name:SetText(name)
@@ -820,20 +821,20 @@ function fun.event(p)
 			burst("Silver", math.min(10, 4 + math.floor(fare / 2500)), x, y, 90, 13, nil, 260)
 			float("+" .. NS.coins(copper), WIDE / 2, y - 6, NS.colours.g)
 			local said
-			for _, m in ipairs(MILES) do if n == m then said = n .. " in a row!" end end
+			for _, m in ipairs(MILES) do if n == m then said = n .. L[" in a row!"] end end
 			if tip > 0 then burst("Gold", math.min(14, 4 + math.floor(tip / 1500)), x, y, 120, 14, nil, 260) end
 			if tip >= (W.BALLER_TIP or 50000) then
-				cheer("Huge tip!", HEAT[6])
+				cheer(L["Huge tip!"], HEAT[6])
 				burst("star", 16, WIDE / 2, ui.top / 2, 170, 12, HEAT[6])
 			elseif said then
 				local c = HEAT[level(n) + 1]
 				cheer(said, c)
 				burst("star", 16, WIDE / 2, ui.top / 2, 170, 12, c)
 			elseif before >= 10 and n == before + 1 then
-				cheer("New best run!", HEAT[6])
+				cheer(L["New best run!"], HEAT[6])
 				burst("star", 12, WIDE / 2, ui.top / 2, 150, 11, HEAT[6])
 			elseif tip > 0 and tip >= fare * 0.5 then
-				cheer("Nice tip!", HEAT[2])
+				cheer(L["Nice tip!"], HEAT[2])
 			end
 		end
 	end
@@ -857,7 +858,7 @@ function fun.draw()
 	local C, stale = NS.colours, age >= 35
 	local function colour(k) return stale and C.x or C[k] or C.w end
 	set(ui.name, W.Short(NS.viewOf()), C.w)
-	ui.glow:SetText(run.tier > 0 and (({ "Lit", "Glowing", "Blazing" })[run.tier] or ("Supernova " .. run.nova .. "m")) or "")
+	ui.glow:SetText(run.tier > 0 and (({ L["Lit"], L["Glowing"], L["Blazing"] })[run.tier] or (L["Supernova "] .. run.nova .. "m")) or "")
 
 	local c = ui.main
 	local small = db().viewSmall == true
@@ -869,10 +870,10 @@ function fun.draw()
 	aim.compare = total > 0 and aim.fair > 0 and aim.fair < 1
 	aim.colour = s[6] == "x" and "accent" or colour(s[6])
 	painted = nil
-	set(c.fair, aim.compare and ("fair " .. s[10]) or "no share yet", C.x)
+	set(c.fair, aim.compare and (L["fair "] .. s[10]) or L["no share yet"], C.x)
 	c.place:SetText(s[3])
-	set(c.word, stale and "No signal" or K.sentence(s[5]), colour(s[6]))
-	c.rides:SetText(stale and (math.floor(age / 60) .. "m " .. math.floor(age % 60) .. "s ago") or (mine .. " of " .. total .. " rides"))
+	set(c.word, stale and L["No signal"] or K.sentence(s[5]), colour(s[6]))
+	c.rides:SetText(stale and (math.floor(age / 60) .. L["m "] .. math.floor(age % 60) .. L["s ago"]) or (mine .. L[" of "] .. total .. L[" rides"]))
 
 	set(ui.cells[1].value, #s[11] > 4 and s[11] or K.sentence(s[11]), colour(s[12]))
 	local price, best = tonumber(s[4]) or 0, tonumber(s[20]) or 0
@@ -885,7 +886,7 @@ function fun.draw()
 	ui.ask:SetShown(a and true or false)
 	if a then
 		local tone = a.kind == "alert" and C.r or a.wanted and C.g or C.x
-		ui.ask.where:SetText((a.wanted and "Needs your click on " or "On ") .. W.Short(NS.viewOf()))
+		ui.ask.where:SetText((a.wanted and L["Needs your click on "] or L["On "]) .. W.Short(NS.viewOf()))
 		set(ui.ask.title, a.title, a.wanted and C.w or C.x)
 		ui.ask.strip:SetColorTexture(K.rgb(tone))
 		y = y + 40 + GAP
@@ -907,9 +908,9 @@ function fun.draw()
 	if not small then y = y + 38 + GAP end
 	local line = not stale and s[19] or ""
 	if line == "Still sharing, but one price cut nearby ends it." then
-		line = line .. (best > 0 and (" Safe at " .. NS.coins(best) .. ".") or "") -- (2.5.0: the price that still shares after that cut)
+		line = line .. (best > 0 and (L[" Safe at "] .. NS.coins(best) .. ".") or "") -- (2.5.0: the price that still shares after that cut)
 	elseif line == "You could ask more and still share." or line:find("^You're the only driver") then
-		line = line .. (best > 0 and (" Top price: " .. NS.coins(best)) or "")
+		line = line .. (best > 0 and (L[" Top price: "] .. NS.coins(best)) or "")
 	end
 	ui.warn:SetShown(line ~= "")
 	if line ~= "" then
@@ -977,9 +978,9 @@ local function frame(dt)
 	local n = left > 0 and run.n or 0
 	local lv, word = level(n)
 	local heat = HEAT[lv + 1]
-	c.title:SetText(n >= 2 and (n .. " in a row") or n == 1 and "First of a run" or "No run yet")
-	c.word:SetText(word or (n == 1 and "Next fare within 10m" or "Two fares start one"))
-	c.best:SetText(run.best > 1 and ("best " .. run.best) or "")
+	c.title:SetText(n >= 2 and (n .. L[" in a row"]) or n == 1 and L["First of a run"] or L["No run yet"])
+	c.word:SetText(word or (n == 1 and L["Next fare within 10m"] or L["Two fares start one"]))
+	c.best:SetText(run.best > 1 and (L["best "] .. run.best) or "")
 	c.time:SetText(n > 0 and ("%d:%02d"):format(math.floor(left / 60), math.floor(left % 60)) or "")
 	local hurry = n > 0 and left < HURRY
 	c.time:SetTextColor(K.rgb(hurry and NS.colours.a or NS.colours.w))
@@ -1042,7 +1043,7 @@ local function frame(dt)
 		c.what:SetTextColor(K.rgb(shown.paid and NS.colours.g or NS.colours.w))
 		if not shown.paid then c.time:SetText(math.floor(t - shown.at) .. "s") end
 	else
-		c.what:SetText("Waiting for a rider")
+		c.what:SetText(L["Waiting for a rider"])
 		c.what:SetTextColor(K.rgb(NS.colours.x))
 		c.time:SetText("")
 	end
@@ -1057,7 +1058,7 @@ local function guard(fn, ...)
 	local ok, why = pcall(fn, ...)
 	if not ok then
 		broken = true
-		NS.say("|cffff5050The lively view failed, so this is the plain one:|r " .. tostring(why))
+		NS.say(L["|cffff5050The lively view failed, so this is the plain one:|r "] .. tostring(why))
 		if ui then ui:Hide() end
 		view.plain:Show()
 	end
@@ -1087,17 +1088,17 @@ function fun.on() return ui ~= nil and not broken end
 
 function fun.calm()
 	db().calm = not db().calm or nil
-	NS.say(db().calm and "Calm: the view keeps its numbers but nothing flies. /wuhud calm again brings the show back." or "The view's animations are on.")
+	NS.say(db().calm and L["Calm: the view keeps its numbers but nothing flies. /wuhud calm again brings the show back."] or L["The view's animations are on."])
 end
 
 -- A made-up shift of half a minute, to see it all: nothing is sent, and what was there comes back afterwards.
 function fun.demo()
-	if not fun.on() then return NS.say("The lively view needs Wuber's design parts, which aren't there.") end
-	if not NS.viewDemo(true) then return NS.say("The demo is already running.") end
+	if not fun.on() then return NS.say(L["The lively view needs Wuber's design parts, which aren't there."]) end
+	if not NS.viewDemo(true) then return NS.say(L["The demo is already running."]) end
 	local was = run
 	run = { n = 8, best = 22, till = GetTime() + 100, tier = 4, nova = 115 }
 	fun.forget()
-	NS.say("A demo with made-up riders. It takes half a minute.")
+	NS.say(L["A demo with made-up riders. It takes half a minute."])
 	local function at(s, ...)
 		local p = { ... }
 		C_Timer.After(s, function() fun.event(p) end)
@@ -1105,8 +1106,8 @@ function fun.demo()
 	local start = 1
 	for i, d in ipairs({ { "Dan", 0, 9 }, { "Birgitte", 2500, 10 }, { "Doggo", 4000, 24 }, { "Aurelion", 60000, 25 } }) do
 		for stage = 1, 4 do at(start + ({ 0, 0.8, 1.7, 4 })[stage], "R", "1", d[1], stage, 7500) end
-		at(start + 0.9, "A", "1", "go", "Summon " .. d[1], "click: targets and casts")
-		at(start + 1.7, "A", "1", "wait", "Summoning " .. d[1], "your crew clicks the portal")
+		at(start + 0.9, "A", "1", "go", L["Summon "] .. d[1], L["click: targets and casts"])
+		at(start + 1.7, "A", "1", "wait", L["Summoning "] .. d[1], L["your crew clicks the portal"])
 		at(start + 4, "A", "1", "idle", "", "")
 		at(start + 5, "P", "1", d[1], 7500 + d[2], d[2], d[3], math.max(22, d[3]))
 		start = start + 7
@@ -1198,12 +1199,12 @@ end
 local function words(copper)
 	copper = math.floor(tonumber(copper) or 0)
 	local g, s = math.floor(copper / 10000), math.floor(copper % 10000 / 100)
-	if g > 0 then return g .. "g " .. s .. "s" end
+	if g > 0 then return g .. L["g "] .. s .. "s" end
 	return s .. "s"
 end
 local function hours(secs)
 	secs = math.floor(secs or 0)
-	return ("%dh %02dm"):format(math.floor(secs / 3600), math.floor(secs % 3600 / 60))
+	return (L["%dh %02dm"]):format(math.floor(secs / 3600), math.floor(secs % 3600 / 60))
 end
 
 -- While the demo runs, the history shows a pretend week instead (made-up numbers, nothing saved).
@@ -1237,8 +1238,8 @@ function NS.historyLines(arg, maxShown)
 	for k in pairs(days) do keys[#keys + 1] = k end
 	table.sort(keys, function(a, b) return a > b end)
 	if #keys == 0 then return nil end
-	local out = { ("History, last %d day%s (gold here is fares plus tips):"):format(want, want == 1 and "" or "s") }
-	if pretend then out[1] = "DEMO: a pretend week. Yours comes back when the demo ends." end
+	local out = { (L["History, last %d day%s (gold here is fares plus tips):"]):format(want, want == 1 and "" or "s") }
+	if pretend then out[1] = L["DEMO: a pretend week. Yours comes back when the demo ends."] end
 	local all = { fares = 0, copper = 0, secs = 0 }
 	local n = math.min(want, #keys)
 	for i = 1, n do
@@ -1247,18 +1248,18 @@ function NS.historyLines(arg, maxShown)
 		all.fares, all.copper, all.secs = all.fares + f, all.copper + c, all.secs + s
 		if not maxShown or i <= maxShown then
 			local rate = s >= 600 and (" - " .. words(c / (s / 3600)) .. "/h") or ""
-			out[#out + 1] = ("  %s: %d fares, %s, open %s%s"):format(keys[i], f, words(c), hours(s), rate)
+			out[#out + 1] = (L["  %s: %d fares, %s, open %s%s"]):format(keys[i], f, words(c), hours(s), rate)
 		end
 	end
 	if maxShown and n > maxShown then
-		out[#out + 1] = ("  ...and %d more day%s"):format(n - maxShown, n - maxShown == 1 and "" or "s")
+		out[#out + 1] = (L["  ...and %d more day%s"]):format(n - maxShown, n - maxShown == 1 and "" or "s")
 	end
-	out[#out + 1] = ("  Total: %d fares, %s, open %s"):format(all.fares, words(all.copper), hours(all.secs))
+	out[#out + 1] = (L["  Total: %d fares, %s, open %s"]):format(all.fares, words(all.copper), hours(all.secs))
 	local t = days[today()]
 	if type(t) == "table" then
 		for char, r in pairs(t) do
-			out[#out + 1] = ("    today, %s%s: %d fares, %s (%s tips), open %s"):format(W.Short and W.Short(char) or char,
-				r.via == "link" and " (via link)" or "", r.fares, words(r.copper), words(r.tips), hours(r.secs))
+			out[#out + 1] = (L["    today, %s%s: %d fares, %s (%s tips), open %s"]):format(W.Short and W.Short(char) or char,
+				r.via == "link" and L[" (via link)"] or "", r.fares, words(r.copper), words(r.tips), hours(r.secs))
 		end
 	end
 	return out
@@ -1268,7 +1269,7 @@ end
 function NS.history(arg)
 	local out = NS.historyLines(arg)
 	local say = NS.say or print
-	if not out then return say("No history yet. It starts with your next fare (or your driver's, over the link).") end
+	if not out then return say(L["No history yet. It starts with your next fare (or your driver's, over the link)."]) end
 	say(out[1])
 	for i = 2, #out do print(out[i]) end
 end
@@ -1501,119 +1502,119 @@ local function sync()
 	menu.ask:SetShown(asking)
 	menu.name:SetShown(asking)
 	menu.link:SetShown(asking)
-	menu.ask:SetText(role == "send" and "Your MAIN's full name (the character you play):"
-		or "Your SUMMONER's full name (the Warlock that drives):")
+	menu.ask:SetText(role == "send" and L["Your MAIN's full name (the character you play):"]
+		or L["Your SUMMONER's full name (the Warlock that drives):"])
 	if not menu.name:HasFocus() then menu.name:SetText(as == role and who or "") end
 	if as == "send" then
-		menu.status:SetText("|cff59e673Linked:|r sending to " .. who .. " while you drive.")
+		menu.status:SetText(L["|cff59e673Linked:|r sending to "] .. who .. L[" while you drive."])
 	elseif as == "watch" then
-		menu.status:SetText("|cff59e673Linked:|r watching " .. who .. ".")
+		menu.status:SetText(L["|cff59e673Linked:|r watching "] .. who .. ".")
 	else
-		menu.status:SetText("|cffaaaaaaNot linked.|r Set it up on both accounts: one is the summoner, one the main.")
+		menu.status:SetText(L["|cffaaaaaaNot linked.|r Set it up on both accounts: one is the summoner, one the main."])
 	end
 	local calm = type(WuberHudDB) == "table" and WuberHudDB.calm == true
-	menu.calm.t:SetText(calm and "Animations: OFF" or "Animations: ON")
+	menu.calm.t:SetText(calm and L["Animations: OFF"] or L["Animations: ON"])
 	menu.calm:SetOn(not calm)
 	local mute = not (type(WuberHudDB) == "table" and WuberHudDB.askSound == true)
-	menu.ping.t:SetText(mute and "Sound when your summoner needs a click: OFF" or "Sound when your summoner needs a click: ON")
+	menu.ping.t:SetText(mute and L["Sound when your summoner needs a click: OFF"] or L["Sound when your summoner needs a click: ON"])
 	menu.ping:SetOn(not mute)
 	menu.range.set(range)
 	local lines = NS.historyLines and NS.historyLines(range, 9)
 	local pretend = NS.demoOn and NS.demoOn()
 	menu.hist:SetText(lines and ((pretend and ("|cffffb43c" .. lines[1] .. "|r\n") or "") .. table.concat(lines, "\n", 2))
-		or "No history yet. It starts with your next fare,\nor your driver's over the link.")
+		or L["No history yet. It starts with your next fare,\nor your driver's over the link."])
 	local hidden = icon and icon.store().hide
-	menu.icon.t:SetText(hidden and "Minimap icon: HIDDEN (click to show it)" or "Minimap icon: SHOWN (click to hide it)")
+	menu.icon.t:SetText(hidden and L["Minimap icon: HIDDEN (click to show it)"] or L["Minimap icon: SHOWN (click to hide it)"])
 end
 
 local function buildMenu()
-	local f = K.panel("WuberHudCompanionMenu", "Wuber HUD Companion", "Unofficial: for summoners on a second screen", 360, 560)
+	local f = K.panel("WuberHudCompanionMenu", L["Wuber HUD Companion"], L["Unofficial: for summoners on a second screen"], 360, 560)
 	menu = f
-	local L, WIDE, y = 14, 332, -54
+	local LEFT_, WIDE, y = 14, 332, -54
 	local function head(text)
 		local t = K.label(f, text, "GameFontNormalSmall")
-		t:SetPoint("TOPLEFT", L, y)
+		t:SetPoint("TOPLEFT", LEFT_, y)
 		y = y - 16
 	end
 
-	head("THIS CHARACTER IS...")
+	head(L["THIS CHARACTER IS..."])
 	f.role = K.choice(f, {
-		{ "My summoner", "send", "The Warlock that drives. It reports to your main." },
-		{ "My main", "watch", "The character you play. It shows your summoner's live view." },
-		{ "Neither", "none", "Not linked on this character." },
-	}, L, y, WIDE, function(v)
+		{ L["My summoner"], "send", L["The Warlock that drives. It reports to your main."] },
+		{ L["My main"], "watch", L["The character you play. It shows your summoner's live view."] },
+		{ L["Neither"], "none", L["Not linked on this character."] },
+	}, LEFT_, y, WIDE, function(v)
 		role = v
 		local as = linked()
-		if v == "none" and as ~= "none" then NS.pair(as, "off") end
+		if v == "none" and as ~= "none" then NS.pair(as, L["off"]) end
 		sync()
 	end)
 	y = y - 30
 	f.ask = K.label(f, "")
-	f.ask:SetPoint("TOPLEFT", L, y)
+	f.ask:SetPoint("TOPLEFT", LEFT_, y)
 	y = y - 16
 	f.name = K.edit(f, WIDE - 80)
-	f.name:SetPoint("TOPLEFT", L, y)
-	f.link = K.button(f, "Link", 72, function()
+	f.name:SetPoint("TOPLEFT", LEFT_, y)
+	f.link = K.button(f, L["Link"], 72, function()
 		f.name:ClearFocus()
 		NS.pair(role, strtrim and strtrim(f.name:GetText() or "") or (f.name:GetText() or ""))
 		sync()
 	end)
-	f.link:SetPoint("TOPRIGHT", f, "TOPRIGHT", -L, y)
+	f.link:SetPoint("TOPRIGHT", f, "TOPRIGHT", -LEFT_, y)
 	f.name:SetScript("OnEnterPressed", function() f.link:Click() end)
 	y = y - 28
 	f.status = K.label(f, "")
-	f.status:SetPoint("TOPLEFT", L, y)
+	f.status:SetPoint("TOPLEFT", LEFT_, y)
 	f.status:SetWidth(WIDE)
 	y = y - 30
 
-	head("THE LIVE VIEW (ON YOUR MAIN)")
+	head(L["THE LIVE VIEW (ON YOUR MAIN)"])
 	local third = (WIDE - 8) / 3
-	local demo = K.button(f, "Play the demo", third, function() if NS.fun then NS.fun.demo() end end)
-	demo:SetPoint("TOPLEFT", L, y)
-	K.tip(demo, "Demo", "Half a minute of pretend riders, so you can see what the view does.")
+	local demo = K.button(f, L["Play the demo"], third, function() if NS.fun then NS.fun.demo() end end)
+	demo:SetPoint("TOPLEFT", LEFT_, y)
+	K.tip(demo, L["Demo"], L["Half a minute of pretend riders, so you can see what the view does."])
 	f.calm = K.button(f, "", third, function() if NS.fun then NS.fun.calm() end sync() end)
-	f.calm:SetPoint("TOPLEFT", L + third + 4, y)
-	K.tip(f.calm, "Animations", "Off keeps the numbers but stops the coins and sparks. They're always quiet in combat.")
-	local reset = K.button(f, "Reset its place", third, function() if NS.reset then NS.reset() end end)
-	reset:SetPoint("TOPLEFT", L + 2 * (third + 4), y)
+	f.calm:SetPoint("TOPLEFT", LEFT_ + third + 4, y)
+	K.tip(f.calm, L["Animations"], L["Off keeps the numbers but stops the coins and sparks. They're always quiet in combat."])
+	local reset = K.button(f, L["Reset its place"], third, function() if NS.reset then NS.reset() end end)
+	reset:SetPoint("TOPLEFT", LEFT_ + 2 * (third + 4), y)
 	y = y - 30
 	f.ping = K.button(f, "", WIDE, function() if NS.askSound then NS.askSound() end sync() end)
-	f.ping:SetPoint("TOPLEFT", L, y)
-	K.tip(f.ping, "Click wanted", "When your summoner's Wuber button wants a click (Summon, Thank, Remind...), the view flashes and says what. This is the sound with it. You still press the button on your summoner yourself.")
+	f.ping:SetPoint("TOPLEFT", LEFT_, y)
+	K.tip(f.ping, L["Click wanted"], L["When your summoner's Wuber button wants a click (Summon, Thank, Remind...), the view flashes and says what. This is the sound with it. You still press the button on your summoner yourself."])
 	y = y - 34
 
-	head("HISTORY (FARES PLUS TIPS)")
-	f.range = K.choice(f, { { "7 days", 7 }, { "30 days", 30 }, { "90 days", 90 } }, L, y, WIDE,
+	head(L["HISTORY (FARES PLUS TIPS)"])
+	f.range = K.choice(f, { { L["7 days"], 7 }, { L["30 days"], 30 }, { L["90 days"], 90 } }, LEFT_, y, WIDE,
 		function(v) range = v sync() end)
 	y = y - 28
 	f.hist = K.label(f, "")
-	f.hist:SetPoint("TOPLEFT", L, y)
+	f.hist:SetPoint("TOPLEFT", LEFT_, y)
 	f.hist:SetWidth(WIDE)
 	f.hist:SetHeight(190)
 	f.hist:SetJustifyV("TOP")
 	y = y - 196
-	local pr = K.button(f, "Print every day to chat", WIDE, function() if NS.history then NS.history(range) end end)
-	pr:SetPoint("TOPLEFT", L, y)
+	local pr = K.button(f, L["Print every day to chat"], WIDE, function() if NS.history then NS.history(range) end end)
+	pr:SetPoint("TOPLEFT", LEFT_, y)
 	y = y - 34
 
-	head("MORE")
+	head(L["MORE"])
 	f.icon = K.button(f, "", WIDE, function()
 		if not icon then return end
 		local s = icon.store()
 		s.hide = not s.hide or nil
 		icon.Sync()
-		if s.hide then say("Companion minimap icon hidden. /wuhud companion opens this menu; /wuhud compicon brings the icon back.") end
+		if s.hide then say(L["Companion minimap icon hidden. /wuhud companion opens this menu; /wuhud compicon brings the icon back."]) end
 		sync()
 	end)
-	f.icon:SetPoint("TOPLEFT", L, y)
+	f.icon:SetPoint("TOPLEFT", LEFT_, y)
 	y = y - 26
-	local hud = K.button(f, "Open the Wuber HUD menu", WIDE, function()
+	local hud = K.button(f, L["Open the Wuber HUD menu"], WIDE, function()
 		if NS.hudMenu then f:Hide() NS.hudMenu(true) end
 	end)
-	hud:SetPoint("TOPLEFT", L, y)
+	hud:SetPoint("TOPLEFT", LEFT_, y)
 	y = y - 34
-	local foot = K.label(f, "Whispers only between your own two characters.\nNothing on Wuber's network. Not made by the Wuber team.", "GameFontDisableSmall")
-	foot:SetPoint("TOPLEFT", L, y)
+	local foot = K.label(f, L["Whispers only between your own two characters.\nNothing on Wuber's network. Not made by the Wuber team."], "GameFontDisableSmall")
+	foot:SetPoint("TOPLEFT", LEFT_, y)
 	foot:SetWidth(WIDE)
 	f:SetHeight(-y + 40)
 	f:SetScript("OnShow", sync)
@@ -1630,7 +1631,7 @@ function NS.companionIcon()
 	local s = icon.store()
 	s.hide = not s.hide or nil
 	icon.Sync()
-	say(s.hide and "Companion minimap icon hidden. /wuhud compicon brings it back." or "Companion minimap icon shown.")
+	say(s.hide and L["Companion minimap icon hidden. /wuhud compicon brings it back."] or L["Companion minimap icon shown."])
 	sync()
 end
 
@@ -1647,18 +1648,18 @@ boot:SetScript("OnEvent", function()
 		end,
 		function(tt)
 			local as, who = linked()
-			tt:AddLine("Wuber HUD Companion", .35, .9, .45)
-			if as == "send" then tt:AddLine("Sending to " .. who, .8, .8, .8)
-			elseif as == "watch" then tt:AddLine("Watching " .. who, .8, .8, .8)
-			else tt:AddLine("Not linked yet", .8, .8, .8) end
-			tt:AddLine("Left-click: the menu", 1, 1, 1)
-			tt:AddLine("Right-click: the last 7 days in chat", 1, 1, 1)
-			tt:AddLine("Drag: move this icon round the minimap", .7, .7, .7)
+			tt:AddLine(L["Wuber HUD Companion"], .35, .9, .45)
+			if as == "send" then tt:AddLine(L["Sending to "] .. who, .8, .8, .8)
+			elseif as == "watch" then tt:AddLine(L["Watching "] .. who, .8, .8, .8)
+			else tt:AddLine(L["Not linked yet"], .8, .8, .8) end
+			tt:AddLine(L["Left-click: the menu"], 1, 1, 1)
+			tt:AddLine(L["Right-click: the last 7 days in chat"], 1, 1, 1)
+			tt:AddLine(L["Drag: move this icon round the minimap"], .7, .7, .7)
 		end)
 	local d = cdb()
 	if not d.menuHint then
 		d.menuHint = true
-		C_Timer.After(10, function() say("Companion: click the spyglass on your minimap to link your summoner and your main.") end)
+		C_Timer.After(10, function() say(L["Companion: click the spyglass on your minimap to link your summoner and your main."]) end)
 	end
 end)
 end

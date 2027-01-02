@@ -7,6 +7,8 @@ local W = Wuber
 if type(W) ~= "table" then return end
 local NS = {} -- shared with the Wuber HUD Companion add-on (the link to your other account)
 WuberHudAPI = NS
+local L = (select(2, ...) or {}).L or setmetatable({}, { __index = function(_, text) return text end }) -- (l10n) the words players see: Locale.lua
+NS.L = L -- (l10n)
 
 ---------------------------------------------------------------------------
 -- (2.21.0) Riders on my realm only. Wuber's channel also carries other servers' players. Wuber keeps other realms' drivers out of
@@ -118,7 +120,7 @@ do
 local LOG_MAX, ROWS, ROW, WIDE, PAD = 200, 27, 15, 420, 8
 local HEARD_FOR = 150      -- s: a driver gone from the list this soon after their last word closed; later, they are out of sight
 local BACK_FOR = 1800      -- s in which one who was out of sight is "back"
-local TABS = { { "all", "All" }, { "mine", "Mine" }, { "drivers", "Drivers" }, { "rides", "Rides" }, { "riders", "Riders" } }
+local TABS = { { "all", L["All"] }, { "mine", L["Mine"] }, { "drivers", L["Drivers"] }, { "rides", L["Rides"] }, { "riders", L["Riders"] } }
 
 local panel, tab, offset = nil, "all", 0
 local snap, lost, snapPlace = nil, {}, nil -- the drivers at my place at the last look; those gone since, key -> GetTime()
@@ -175,7 +177,7 @@ local function drawLog()
 		r.time:SetText(e and date("%H:%M:%S", e.t) or "")
 		NS.put(r.text, e and e.x or "", tone(e and e.k or "w"))
 	end
-	NS.put(panel.foot, #list == 0 and "Nothing yet." or offset > 0 and (offset .. " newer below: click here to jump to them") or "Mouse wheel scrolls back", tone("x"))
+	NS.put(panel.foot, #list == 0 and L["Nothing yet."] or offset > 0 and (offset .. L[" newer below: click here to jump to them"]) or L["Mouse wheel scrolls back"], tone("x"))
 	for _, b in ipairs(panel.tabs) do
 		local on = b.id == tab
 		if b.fill then
@@ -205,7 +207,7 @@ local function label(place) return tostring(W.PlaceLabel(place)) end
 
 -- n more rides of a driver at my place (track); late: got while they were out of sight.
 function NS.rides(name, n, late)
-	if wasOpen then write("rides", "w", who(name, "driver") .. " +" .. n .. (n == 1 and " ride" or " rides") .. (late and " (while out of sight)" or "")) end
+	if wasOpen then write("rides", "w", who(name, "driver") .. " +" .. n .. (n == 1 and L[" ride"] or L[" rides"]) .. (late and L[" (while out of sight)"] or "")) end
 end
 
 -- One look at the drivers here: rivals(place) gives { [key] = d }.
@@ -221,7 +223,7 @@ local function lookDrivers(place, rivals)
 	end
 	if not snap then
 		snap, lost = new, {}
-		write("drivers", "x", n .. (n == 1 and " other driver" or " other drivers") .. " in " .. label(place))
+		write("drivers", "x", n .. (n == 1 and L[" other driver"] or L[" other drivers"]) .. L[" in "] .. label(place))
 		return
 	end
 	for key, d in pairs(new) do
@@ -229,24 +231,24 @@ local function lookDrivers(place, rivals)
 		if not old then
 			local back = lost[key] and t - lost[key] < BACK_FOR
 			lost[key] = nil
-			write("drivers", "w", name .. (back and " is back, " or " is here, ") .. NS.coins(d.price) .. (d.paused and " (paused)" or ""))
+			write("drivers", "w", name .. (back and L[" is back, "] or L[" is here, "]) .. NS.coins(d.price) .. (d.paused and L[" (paused)"] or ""))
 		else
 			if d.price ~= old.price then
-				write("drivers", d.price < old.price and "r" or "g", name .. (d.price < old.price and " dropped " or " raised ") .. NS.coins(old.price) .. " to " .. NS.coins(d.price))
+				write("drivers", d.price < old.price and "r" or "g", name .. (d.price < old.price and L[" dropped "] or L[" raised "]) .. NS.coins(old.price) .. L[" to "] .. NS.coins(d.price))
 			end
-			if d.paused ~= old.paused then write("drivers", "x", name .. (d.paused and " paused" or " is open again, " .. NS.coins(d.price))) end
+			if d.paused ~= old.paused then write("drivers", "x", name .. (d.paused and L[" paused"] or L[" is open again, "] .. NS.coins(d.price))) end
 		end
 	end
 	for key, old in pairs(snap) do
 		if not new[key] then
 			local d, name = W.drivers[key], who(old.name, "driver")
 			if d and not d.told and type(d.dest) == "string" and W.SamePlace(d.dest, place) ~= true then
-				write("drivers", "x", name .. " moved to " .. label(d.dest))
+				write("drivers", "x", name .. L[" moved to "] .. label(d.dest))
 			elseif t - old.heard > HEARD_FOR or NS.call("away", W.Mod("Net.Base").away, key, t) == true then
 				lost[key] = t
-				write("drivers", "x", name .. " is out of sight")
+				write("drivers", "x", name .. L[" is out of sight"])
 			else
-				write("drivers", "x", name .. " closed")
+				write("drivers", "x", name .. L[" closed"])
 			end
 		end
 	end
@@ -266,14 +268,14 @@ local function lookRiders()
 			end
 		end
 		for key, at in pairs(lookers) do if t - at > 600 then lookers[key] = nil end end
-		if n > 0 then write("riders", "w", n .. (n == 1 and " new rider is" or " new riders are") .. " looking at drivers") end
+		if n > 0 then write("riders", "w", n .. (n == 1 and L[" new rider is"] or L[" new riders are"]) .. L[" looking at drivers"]) end
 	end
 	local now, first = {}, wishes == nil
 	for place, list in pairs(type(W.bounties) == "table" and W.bounties or {}) do
 		for key, b in pairs(list) do if not NS.otherRealm(key) then
 			local id = place .. "|" .. key .. "|" .. tostring(b.copper)
 			now[id] = true
-			if not first and not wishes[id] then write("riders", "a", "Bounty: a rider wants " .. label(place) .. " for " .. NS.coins(b.copper)) end
+			if not first and not wishes[id] then write("riders", "a", L["Bounty: a rider wants "] .. label(place) .. L[" for "] .. NS.coins(b.copper)) end
 		end end
 	end
 	wishes = now
@@ -284,14 +286,14 @@ function NS.scan(m, price, rivals)
 	local open = m.status ~= "OFF"
 	if open ~= wasOpen then
 		if open then
-			write("mine", "g", "You are open" .. (m.place and " in " .. label(m.place) or "") .. (price and ", " .. NS.coins(price) or ""))
+			write("mine", "g", L["You are open"] .. (m.place and L[" in "] .. label(m.place) or "") .. (price and ", " .. NS.coins(price) or ""))
 		elseif wasOpen then
-			write("mine", "x", "You closed")
+			write("mine", "x", L["You closed"])
 		end
 		wasOpen, snap, myPrice, wishes = open, nil, price, nil
 	end
 	if not open then return end
-	if price and myPrice and price ~= myPrice then write("mine", "a", "Your price: " .. NS.coins(myPrice) .. " to " .. NS.coins(price)) end
+	if price and myPrice and price ~= myPrice then write("mine", "a", L["Your price: "] .. NS.coins(myPrice) .. L[" to "] .. NS.coins(price)) end
 	myPrice = price or myPrice
 	lookDrivers(m.place, rivals(m.place))
 	lookRiders()
@@ -304,12 +306,12 @@ end
 function NS.logLine(c, k, x) write(c, k, x) end -- (2.25.0: for the parts further down)
 
 function NS.turnedAway(n)
-	write("mine", "r", n .. (n == 1 and " request" or " requests") .. " turned away")
+	write("mine", "r", n .. (n == 1 and L[" request"] or L[" requests"]) .. L[" turned away"])
 	if NS.diagNote then NS.diagNote("away", n) end
 end
 
-local REASON = { timeout = "did not take the invite", expired = "waited too long", declined = "declined the invite", left = "left the group",
-	missing = "is no longer in the group", wuber = "cancelled", cancel = "cancelled", cancelled = "cancelled" }
+local REASON = { timeout = L["did not take the invite"], expired = L["waited too long"], declined = L["declined the invite"], left = L["left the group"],
+	missing = L["is no longer in the group"], wuber = "cancelled", cancel = "cancelled", cancelled = "cancelled" }
 
 W.Listen("DRIVE_STATE", function(c, was)
 	if not wasOpen or type(c) ~= "table" or c.crewRide then return end
@@ -318,14 +320,14 @@ W.Listen("DRIVE_STATE", function(c, was)
 		asked[c] = GetTime()
 		C_Timer.After(0.3, function() -- (the app's ride and price are put on the row just after)
 			if c.state == "done" then return end
-			write("mine", "g", name .. " asked for a summon, " .. NS.coins(c.price or 0) .. (c.wuberRide and " (app)" or " (chat)"))
+			write("mine", "g", name .. L[" asked for a summon, "] .. NS.coins(c.price or 0) .. (c.wuberRide and L[" (app)"] or L[" (chat)"]))
 		end)
 	elseif c.state == "joined" then
-		write("mine", "w", name .. " joined your group")
+		write("mine", "w", name .. L[" joined your group"])
 	elseif c.state == "summoning" then
-		write("mine", "w", name .. ": summon started")
+		write("mine", "w", name .. L[": summon started"])
 	elseif c.state == "arrived" then
-		write("mine", "w", name .. " arrived" .. (asked[c] and ", " .. math.floor(GetTime() - asked[c] + 0.5) .. "s after asking" or ""))
+		write("mine", "w", name .. L[" arrived"] .. (asked[c] and ", " .. math.floor(GetTime() - asked[c] + 0.5) .. L["s after asking"] or ""))
 		if asked[c] and NS.giftArrived then pcall(NS.giftArrived, c.name, GetTime() - asked[c]) end -- (2.35.2: their waits, for !free)
 	end
 end)
@@ -333,13 +335,13 @@ end)
 W.Listen("DRIVE_PAID", function(name, copper, tip)
 	copper, tip = tonumber(copper) or 0, tonumber(tip) or 0
 	if copper <= 0 then return end
-	write("mine", "g", who(name, "rider") .. " paid " .. NS.coins(copper) .. (tip > 0 and ", " .. NS.coins(tip) .. " of it a tip" or ""))
+	write("mine", "g", who(name, "rider") .. L[" paid "] .. NS.coins(copper) .. (tip > 0 and ", " .. NS.coins(tip) .. L[" of it a tip"] or ""))
 end)
 
 W.Listen("DRIVE_REMOVED", function(c, why)
 	if not wasOpen or type(c) ~= "table" or c.crewRide or why == "crew" or why == "rebook" then return end
 	if c.state == "lead" or c.state == "paid" or c.state == "done" or not asked[c] then return end
-	write("mine", "r", who(c.name, "rider") .. " " .. (REASON[why] or "is off your list"))
+	write("mine", "r", who(c.name, "rider") .. " " .. (REASON[why] or L["is off your list"]))
 end)
 
 
@@ -393,7 +395,7 @@ if type(hooksecurefunc) == "function" and type(W.Log) == "function" then
 		local c = type(W.Drive) == "table" and type(W.Drive.customers) == "table" and W.Drive.customers[who]
 		local name = type(c) == "table" and c.name or who
 		dnote("grouped", W.ShowName(name, "rider"))
-		write("mine", "a", W.ShowName(name, "rider") .. " joined another group while booking you")
+		write("mine", "a", W.ShowName(name, "rider") .. L[" joined another group while booking you"])
 	end)
 end
 
@@ -443,32 +445,32 @@ function NS.diag(arg)
 	local n = #snaps
 	if n >= 6 then deaf = snaps[n][13] <= snaps[n - 5][13] and snaps[n][2] ~= "OFF" end -- (nothing heard for 5 minutes, while open)
 	table.sort(waits)
-	print(("|cff59e673Wuber HUD|r: Diagnosis, last %d min (%d minute readings):"):format(mins, n))
-	print(("  Asked %d (app %d, chat %d) > invited %d > summoned %d > arrived %d > paid %d"):format(c.ask, c.app, c.chat, c.join, c.cast, c.arrive, c.paid))
-	if #waits > 0 then print(("  Usual time from asking to arriving: %ds"):format(waits[math.ceil(#waits / 2)])) end
+	print((L["|cff59e673Wuber HUD|r: Diagnosis, last %d min (%d minute readings):"]):format(mins, n))
+	print((L["  Asked %d (app %d, chat %d) > invited %d > summoned %d > arrived %d > paid %d"]):format(c.ask, c.app, c.chat, c.join, c.cast, c.arrive, c.paid))
+	if #waits > 0 then print((L["  Usual time from asking to arriving: %ds"]):format(waits[math.ceil(#waits / 2)])) end
 	local lostText = {}
 	for k, v in pairs(why) do lostText[#lostText + 1] = v .. " " .. (REASON[k] or k) end
-	print(("  Riders lost: %d%s. Requests Wuber turned away: %d."):format(c.lost, #lostText > 0 and (" (" .. table.concat(lostText, ", ") .. ")") or "", c.away))
+	print((L["  Riders lost: %d%s. Requests Wuber turned away: %d."]):format(c.lost, #lostText > 0 and (" (" .. table.concat(lostText, ", ") .. ")") or "", c.away))
 	if c.grouped > 0 then
 		local shown = {}
 		for i = math.max(1, #groupedNames - 4), #groupedNames do shown[#shown + 1] = groupedNames[i] end
-		print(("  Joined another group while booking you: %d (%s%s)."):format(c.grouped, #groupedNames > 5 and "latest: " or "", table.concat(shown, ", ")))
+		print((L["  Joined another group while booking you: %d (%s%s)."]):format(c.grouped, #groupedNames > 5 and L["latest: "] or "", table.concat(shown, ", ")))
 	end
 	if n > 0 then
-		print(("  Open %d of %d min; at a price that shares %d of them."):format(open, n, sharing))
+		print((L["  Open %d of %d min; at a price that shares %d of them."]):format(open, n, sharing))
 		local last = snaps[n]
-		print(("  Network now: %s, %d drivers by whisper%s."):format(last[10] == 1 and "on Wuber's channel" or "NOT on Wuber's channel", last[11],
-			last[12] == 1 and ", this account CAN'T SEND addon messages" or ""))
+		print((L["  Network now: %s, %d drivers by whisper%s."]):format(last[10] == 1 and L["on Wuber's channel"] or L["NOT on Wuber's channel"], last[11],
+			last[12] == 1 and L[", this account CAN'T SEND addon messages"] or ""))
 	end
 	local tips = {}
-	if cant > 0 then tips[#tips + 1] = "This account couldn't send addon messages: riders can't reach you through Wuber. Log this account out and in again." end
-	if noChan > n / 2 and n > 0 then tips[#tips + 1] = "Mostly off Wuber's channel: /reload. If it stays, type /wuber status and send it to the Wuber Discord." end
-	if deaf then tips[#tips + 1] = "Nothing heard from Wuber's network for 5 minutes while open: /reload." end
-	if c.lost + c.away > 0 then tips[#tips + 1] = ("%d riders lost or turned away: on each of their PCs, Wuber now lists you behind the other drivers for up to 15 minutes. Stay unpaused, keep room, and answer fast."):format(c.lost + c.away) end
-	if c.grouped >= 3 then tips[#tips + 1] = ("%d riders joined another group while booking you. Some riders just accept the first invite they see; many of these in a short time at one place can mean a driver is inviting riders Wuber didn't offer them. Worth telling the Wuber dev, with the times (the log has them)."):format(c.grouped) end
-	if open > 0 and sharing < open * 0.8 then tips[#tips + 1] = "Your price was above the shared price for a good part of the time: see the price button." end
-	if c.ask > 0 and c.join < c.ask * 0.8 then tips[#tips + 1] = "Fewer invites than requests: check every crew member is online and in this zone, with room in the group." end
-	if #tips == 0 then tips[1] = "Nothing wrong on this side. A gap between two drivers or crews then comes from riders' PCs: favourites, riders let down in the last 15 minutes, and drivers a rider's Wuber hasn't reached yet (they rank after the others until it has)." end
+	if cant > 0 then tips[#tips + 1] = L["This account couldn't send addon messages: riders can't reach you through Wuber. Log this account out and in again."] end
+	if noChan > n / 2 and n > 0 then tips[#tips + 1] = L["Mostly off Wuber's channel: /reload. If it stays, type /wuber status and send it to the Wuber Discord."] end
+	if deaf then tips[#tips + 1] = L["Nothing heard from Wuber's network for 5 minutes while open: /reload."] end
+	if c.lost + c.away > 0 then tips[#tips + 1] = (L["%d riders lost or turned away: on each of their PCs, Wuber now lists you behind the other drivers for up to 15 minutes. Stay unpaused, keep room, and answer fast."]):format(c.lost + c.away) end
+	if c.grouped >= 3 then tips[#tips + 1] = (L["%d riders joined another group while booking you. Some riders just accept the first invite they see; many of these in a short time at one place can mean a driver is inviting riders Wuber didn't offer them. Worth telling the Wuber dev, with the times (the log has them)."]):format(c.grouped) end
+	if open > 0 and sharing < open * 0.8 then tips[#tips + 1] = L["Your price was above the shared price for a good part of the time: see the price button."] end
+	if c.ask > 0 and c.join < c.ask * 0.8 then tips[#tips + 1] = L["Fewer invites than requests: check every crew member is online and in this zone, with room in the group."] end
+	if #tips == 0 then tips[1] = L["Nothing wrong on this side. A gap between two drivers or crews then comes from riders' PCs: favourites, riders let down in the last 15 minutes, and drivers a rider's Wuber hasn't reached yet (they rank after the others until it has)."] end
 	for _, t in ipairs(tips) do print("  > " .. t) end
 end
 
@@ -666,7 +668,7 @@ local queued, refresh = false, nil
 -- Helpers
 ---------------------------------------------------------------------------
 
-local function say(text) print("|cff59e673Wuber HUD|r: " .. text) end
+local function say(text) print(L["|cff59e673Wuber HUD|r: "] .. text) end
 
 -- Calls fn, or gives nil when it is missing or fails (each failure is told once, not every refresh).
 local told = {}
@@ -689,8 +691,8 @@ local function coins(copper) return W.MoneyIcons(copper) end
 local function words(copper) -- for chat: "1 gold 20 silver"
 	local g, s = math.floor(copper / 10000), math.floor(copper % 10000 / 100)
 	local out = {}
-	if g > 0 then out[#out + 1] = g .. " gold" end
-	if s > 0 or g == 0 then out[#out + 1] = s .. " silver" end
+	if g > 0 then out[#out + 1] = g .. L[" gold"] end
+	if s > 0 or g == 0 then out[#out + 1] = s .. L[" silver"] end
 	return table.concat(out, " ")
 end
 local function perHour(copper, seconds) -- to whole silver; nil under a minute
@@ -705,7 +707,7 @@ local function range(lo, hi)
 end
 local function duration(s)
 	s = math.floor(s)
-	if s >= 3600 then return ("%dh %02dm"):format(math.floor(s / 3600), math.floor(s % 3600 / 60)) end
+	if s >= 3600 then return (L["%dh %02dm"]):format(math.floor(s / 3600), math.floor(s % 3600 / 60)) end
 	return ("%dm"):format(math.floor(s / 60))
 end
 
@@ -1286,14 +1288,14 @@ end
 local function verdict(m)
 	local s = m.share
 	if #s.list < 2 then
-		return m.status == "OPEN" and "NO RIVALS TO COMPARE" or "OPEN TO MEASURE", GREY, false
+		return m.status == "OPEN" and L["NO RIVALS TO COMPARE"] or L["OPEN TO MEASURE"], GREY, false
 	end
-	if s.secs < ENOUGH_SECS or s.total < ENOUGH_RIDES or math.max(s.expected, s.mine) < ENOUGH_YOURS then return "MEASURING...", GREY, false end
+	if s.secs < ENOUGH_SECS or s.total < ENOUGH_RIDES or math.max(s.expected, s.mine) < ENOUGH_YOURS then return L["MEASURING..."], GREY, false end
 	local ratio = s.share / s.fair
-	if ratio >= 1.25 then return "ABOVE YOUR SHARE", GREEN, true end
-	if ratio >= 0.8 then return "GOOD SHARE", GREEN, true end
-	if ratio >= 0.5 then return "UNDER YOUR SHARE", AMBER, true end
-	return "WELL UNDER YOUR SHARE", RED, true
+	if ratio >= 1.25 then return L["ABOVE YOUR SHARE"], GREEN, true end
+	if ratio >= 0.8 then return L["GOOD SHARE"], GREEN, true end
+	if ratio >= 0.5 then return L["UNDER YOUR SHARE"], AMBER, true end
+	return L["WELL UNDER YOUR SHARE"], RED, true
 end
 
 ---------------------------------------------------------------------------
@@ -1333,20 +1335,20 @@ local function speedLight(m)
 	local name, waited = waitingRider()
 	if m.status ~= "OFF" and waited and waited >= WAIT_AMBER then
 		out.value, out.colour = "WAIT " .. math.floor(waited) .. "s", waited >= WAIT_RED and RED or AMBER
-		out.why = W.ShowName(name or "?", "rider") .. " is in your group and waiting to be summoned."
+		out.why = W.ShowName(name or "?", "rider") .. L[" is in your group and waiting to be summoned."]
 	elseif not total then
 		out.value, out.colour = "-", GREY
-		out.why = "Needs 3 paid summons that Wuber saw from start to finish."
+		out.why = L["Needs 3 paid summons that Wuber saw from start to finish."]
 	else
 		out.value = total .. "s"
 		if not usual then
-			out.colour, out.why = WHITE, "No other driver here sends their time yet."
+			out.colour, out.why = WHITE, L["No other driver here sends their time yet."]
 		elseif total <= usual * 1.1 then
-			out.colour, out.why = GREEN, "As quick as the others here, or quicker."
+			out.colour, out.why = GREEN, L["As quick as the others here, or quicker."]
 		elseif total <= usual * 1.4 then
-			out.colour, out.why = AMBER, "A little slower than the others here."
+			out.colour, out.why = AMBER, L["A little slower than the others here."]
 		else
-			out.colour, out.why = RED, "Clearly slower than the others here."
+			out.colour, out.why = RED, L["Clearly slower than the others here."]
 		end
 	end
 	return out
@@ -1355,50 +1357,50 @@ end
 -- FREE: the part of my listed time with nobody ahead or waiting.
 local function freeLight(m)
 	local s = m.share
-	if s.watched < ENOUGH_SECS then return { value = "-", colour = GREY, why = "Needs 10 minutes open." } end
+	if s.watched < ENOUGH_SECS then return { value = "-", colour = GREY, why = L["Needs 10 minutes open."] } end
 	local part = s.free / s.watched
 	local out = { value = math.floor(part * 100 + 0.5) .. "%", part = part }
 	if part >= 0.7 then
-		out.colour, out.why = GREEN, "Usually available when a rider books."
+		out.colour, out.why = GREEN, L["Usually available when a rider books."]
 	elseif part >= 0.5 then
-		out.colour, out.why = AMBER, "Often busy: those bookings go to available drivers first."
+		out.colour, out.why = AMBER, L["Often busy: those bookings go to available drivers first."]
 	else
-		out.colour, out.why = RED, "Busy most of the time: a second summoner could take more."
+		out.colour, out.why = RED, L["Busy most of the time: a second summoner could take more."]
 	end
 	return out
 end
 
 -- READY: whether I can take a rider now.
 local AUTO_WHY = {
-	crew = { "CLICKERS", "Two clickers must be online in your group." },
-	shards = { "SHARDS", "Not enough soul shards: Wuber has paused you." },
-	flight = { "FLYING", "Wuber pauses you on a flight." },
-	instance = { "INSTANCE", "Wuber pauses you in an instance." },
-	away = { "AWAY", "You're marked away: move to clear it." },
-	dead = { "DEAD", "Wuber pauses you while you're dead (2.9.29): nobody new until you're back in your body." },
+	crew = { L["CLICKERS"], L["Two clickers must be online in your group."] },
+	shards = { L["SHARDS"], L["Not enough soul shards: Wuber has paused you."] },
+	flight = { L["FLYING"], L["Wuber pauses you on a flight."] },
+	instance = { L["INSTANCE"], L["Wuber pauses you in an instance."] },
+	away = { L["AWAY"], L["You're marked away: move to clear it."] },
+	dead = { L["DEAD"], L["Wuber pauses you while you're dead (2.9.29): nobody new until you're back in your body."] },
 }
 local function readyLight(m, beacon)
 	local function light(value, colour, why) return { value = value, colour = colour, why = why } end
-	if m.status == "OFF" then return light("CLOSED", GREY, "You're not open.") end
-	if dr("Mode") == "raid" then return light("RAID", GREY, "Raid summons are not on the rider list.") end
+	if m.status == "OFF" then return light(L["CLOSED"], GREY, L["You're not open."]) end
+	if dr("Mode") == "raid" then return light(L["RAID"], GREY, L["Raid summons are not on the rider list."]) end
 	local auto = dr("AutoPauseReason")
 	if auto then
-		local w = AUTO_WHY[auto] or { "PAUSED", "Wuber has paused you." }
+		local w = AUTO_WHY[auto] or { "PAUSED", L["Wuber has paused you."] }
 		return light(w[1], RED, w[2])
 	end
-	if dr("IsPaused") == true then return light("PAUSED", AMBER, "You paused: no new riders.") end
-	if dr("CrewShort") == true then return light("CLICKERS", RED, AUTO_WHY.crew[2]) end
-	if dr("CanInvite") == false then return light("NO LEAD", RED, "Nobody in your crew can invite: you or a crew Warlock must lead the group.") end
-	if not beacon then return light("NOT LISTED", RED, "Riders can't see you: check Wuber's Drive screen.") end
-	if beacon.state == "paused" then return light("PAUSED", RED, "Riders see you as paused: check Wuber's Drive screen.") end
-	if dr("LastRide") == true then return light("LAST RIDE", AMBER, "You chose last ride: new riders are turned away.") end
+	if dr("IsPaused") == true then return light("PAUSED", AMBER, L["You paused: no new riders."]) end
+	if dr("CrewShort") == true then return light(L["CLICKERS"], RED, AUTO_WHY.crew[2]) end
+	if dr("CanInvite") == false then return light(L["NO LEAD"], RED, L["Nobody in your crew can invite: you or a crew Warlock must lead the group."]) end
+	if not beacon then return light(L["NOT LISTED"], RED, L["Riders can't see you: check Wuber's Drive screen."]) end
+	if beacon.state == "paused" then return light("PAUSED", RED, L["Riders see you as paused: check Wuber's Drive screen."]) end
+	if dr("LastRide") == true then return light(L["LAST RIDE"], AMBER, L["You chose last ride: new riders are turned away."]) end
 	if m.share.turnedNow > 0 then
-		return light(m.share.turnedNow .. " MISSED", RED, "Wuber turned riders away in the last few minutes (paused, full, or an old price).")
+		return light(m.share.turnedNow .. L[" MISSED"], RED, L["Wuber turned riders away in the last few minutes (paused, full, or an old price)."])
 	end
-	if beacon.seats == 0 then return light("FULL", AMBER, "Your group is full.") end
+	if beacon.seats == 0 then return light(L["FULL"], AMBER, L["Your group is full."]) end
 	local shards = dr("IsWarlock") == true and dr("Shards") or nil
-	if shards and shards <= SHARDS_LOW then return light(shards .. (shards == 1 and " SHARD" or " SHARDS"), AMBER, "Your soul shards are running low.") end
-	return light("YES", GREEN, "Riders can book you now.")
+	if shards and shards <= SHARDS_LOW then return light(shards .. (shards == 1 and L[" SHARD"] or L[" SHARDS"]), AMBER, L["Your soul shards are running low."]) end
+	return light(L["YES"], GREEN, L["Riders can book you now."])
 end
 
 -- The other drivers at `place`, cheapest first, and the lowest open or busy price.
@@ -1533,10 +1535,10 @@ end
 -- Why no price can be set now, or nil.
 local function locked()
 	local DR = W.Drive
-	if type(DR) ~= "table" or not DR.on or type(DR.SetPrice) ~= "function" then return "Wuber's driver mode is not running." end
+	if type(DR) ~= "table" or not DR.on or type(DR.SetPrice) ~= "function" then return L["Wuber's driver mode is not running."] end
 	if dr("IsCaptain") == false and dr("NetDriver") ~= true then -- (who leads the group sets it for the crew: Wuber takes the settings of the leader)
 		local captain = tostring(W.Char().captain or "")
-		return "You're in " .. (captain ~= "" and W.ShowName(captain, "driver") .. "'s" or "another driver's") .. " crew. Lead the group to set the price here, or set it on that character."
+		return L["You're in "] .. (captain ~= "" and W.ShowName(captain, "driver") .. "'s" or L["another driver's"]) .. L[" crew. Lead the group to set the price here, or set it on that character."]
 	end
 	return nil
 end
@@ -1598,11 +1600,11 @@ end
 -- Only open drivers of my own standing set that fare: WUBER HOUR's drivers and guild rides on the house are asked before any price
 -- counts, and (Wuber 3.0.0) a fare under 1 gold is listed last and sets nothing.
 local function bestShared(m)
-	if not m.place then return nil, "Wuber doesn't know your place yet." end
+	if not m.place then return nil, L["Wuber doesn't know your place yet."] end
 	if dr("WuberHourActive") == true then
 		local cap = W.WUBER_HOUR_PRICE or 6700 -- (from 50 silver up, the whole of the hour's prices is one fare)
 		if m.price and m.price < cap then return cap, nil, m.price, cap end
-		return nil, "You're at the WUBER HOUR price, which already shares equally."
+		return nil, L["You're at the WUBER HOUR price, which already shares equally."]
 	end
 	-- (2.5.0) A busy driver counts as if free: Wuber offers riders to open drivers first, but a busy one is free again in minutes,
 	-- and a lower price of mine takes 10 minutes to count, so the button plans for them. m.busyLow: the busy driver setting it.
@@ -1623,8 +1625,8 @@ local function bestShared(m)
 	m.busyLow = own and busyLow or nil
 	local low = own or passed -- (a price passed on by others only when nobody is heard first-hand, as in Wuber)
 	if not low then
-		return nil, ahead and "The open drivers here are in WUBER HOUR or give guild rides on the house: they are asked first at any price."
-			or "No other open driver at your place to share with: price is up to you."
+		return nil, ahead and L["The open drivers here are in WUBER HOUR or give guild rides on the house: they are asked first at any price."]
+			or L["No other open driver at your place to share with: price is up to you."]
 	end
 	return roundStep(sharedSafe(low), low), nil, low, sharedTop(low)
 end
@@ -1687,15 +1689,15 @@ local BUSY_FREE, QUIET_FREE, SNOOZE = 0.4, 0.7, 1800
 --   solo: climb when alone (while free under soloFree) · cheap: step up while still the cheapest · busy: step up when free under busyFree
 --   and every other driver is busy · wait: seconds between steps · shards: low on Soul Shards (under 20), step up sooner (busy +15 %)
 local STYLES = {
-	{ id = "generous", name = "Generous", blurb = "Rider-first: always the cheapest, lots of free rides.",
+	{ id = "generous", name = L["Generous"], blurb = L["Rider-first: always the cheapest, lots of free rides."],
 		steps = { solo = false, cheap = false, busy = false }, every = 2 },
-	{ id = "chill", name = "Chill", blurb = "Second screen, casual gold: matches the cheapest, climbs slowly when alone.",
+	{ id = "chill", name = L["Chill"], blurb = L["Second screen, casual gold: matches the cheapest, climbs slowly when alone."],
 		steps = { solo = true, soloFree = 0.7, wait = 900, cheap = false, busy = false }, every = 5 },
-	{ id = "balanced", name = "Balanced", blurb = "A bit of everything, and it minds your shards.",
+	{ id = "balanced", name = L["Balanced"], blurb = L["A bit of everything, and it minds your shards."],
 		steps = { solo = true, soloFree = 0.7, wait = 600, cheap = true, busy = true, busyFree = 0.4, shards = true }, every = 5 },
-	{ id = "busy", name = "Busy", blurb = "Keep the riders coming: cheapest, up only when swamped.",
+	{ id = "busy", name = L["Busy"], blurb = L["Keep the riders coming: cheapest, up only when swamped."],
 		steps = { solo = true, soloFree = 0.3, wait = 600, cheap = false, busy = true, busyFree = 0.25 }, every = 5 },
-	{ id = "gold", name = "Gold", blurb = "Gold an hour is all that matters: steps up whenever it can.",
+	{ id = "gold", name = L["Gold"], blurb = L["Gold an hour is all that matters: steps up whenever it can."],
 		steps = { solo = true, soloFree = 0.8, wait = 600, cheap = true, busy = true, busyFree = 0.55 }, every = 0 },
 }
 NS.STYLES = STYLES
@@ -1718,7 +1720,7 @@ end
 function NS.styleName()
 	local id = WuberHudDB.style
 	for _, st in ipairs(STYLES) do if st.id == id then return st.name end end
-	return id == "custom" and "Custom" or nil
+	return id == "custom" and L["Custom"] or nil
 end
 -- one setting changed by hand: the style becomes Custom (keeping everything else as it was)
 function NS.styleTweak(key, value)
@@ -1814,10 +1816,10 @@ NS.boostSnooze = function()
 	if type(db) ~= "table" then return end
 	if (tonumber(db.boostSnooze) or 0) > time() then
 		db.boostSnooze = nil
-		NS.say("Price step suggestions are back on.")
+		NS.say(L["Price step suggestions are back on."])
 	else
 		db.boostSnooze = time() + SNOOZE
-		NS.say("No price step suggestions for 30 minutes. Right-click the price button again to bring them back.")
+		NS.say(L["No price step suggestions for 30 minutes. Right-click the price button again to bring them back."])
 	end
 end
 -- Before a click sets a ladder price: where a climb began, so the way back down stops there
@@ -1844,7 +1846,7 @@ local function read()
 		if solo then
 			m.best, m.bestWhy, m.solo = solo, nil, true
 		elseif left then
-			m.bestWhy = "Nobody else heard here so far. The solo price comes up in " .. math.ceil(left) .. " seconds."
+			m.bestWhy = L["Nobody else heard here so far. The solo price comes up in "] .. math.ceil(left) .. L[" seconds."]
 		end
 	end
 	if lock then m.best, m.bestWhy, m.solo = nil, lock, nil end
@@ -1891,8 +1893,8 @@ local function hourText()
 		s = math.max(0, s)
 		return ("%d:%02d"):format(math.floor(s / 60), s % 60)
 	end
-	if window == "active" then return "ON - " .. left(HOUR_END) .. " left", GREEN end
-	return "in " .. left(HOUR_START), window == "pre" and AMBER or WHITE
+	if window == "active" then return L["ON - "] .. left(HOUR_END) .. L[" left"], GREEN end
+	return L["in "] .. left(HOUR_START), window == "pre" and AMBER or WHITE
 end
 
 ---------------------------------------------------------------------------
@@ -1903,9 +1905,9 @@ local function setPrice(target, old)
 	local now = dr("SetPrice", target)
 	if not now then return end
 	local shown = dr("EffectivePrice") or now
-	local text = shown == old and ("Your price stays at " .. words(shown) .. ".")
-		or ("Your price is now " .. words(shown) .. (old and (" (was " .. words(old) .. ").") or "."))
-	if shown < now then text = text .. " WUBER HOUR caps it; " .. words(now) .. " counts afterwards." end
+	local text = shown == old and (L["Your price stays at "] .. words(shown) .. ".")
+		or (L["Your price is now "] .. words(shown) .. (old and (L[" (was "] .. words(old) .. ").") or "."))
+	if shown < now then text = text .. L[" WUBER HOUR caps it; "] .. words(now) .. L[" counts afterwards."] end
 	say(text)
 end
 
@@ -1913,32 +1915,32 @@ end
 --   lower than the top price: "Raise to X · try it" (2.24.0: "· earned more" once measured, or "Set X · earned more here" when the cheapest's price did better);  dearer than it: "Lower to X · get your share";
 --   from the button's price up to the most that shares: "You're at the top price"; alone here: the solo price.
 local function bestLabel(m, short) -- (short: the narrow glass look)
-	if not m.best then return "Top price: measuring", false end
+	if not m.best then return L["Top price: measuring"], false end
 	local p, b = m.price, m.best
 	if m.boost then -- (2.29.0: one 25-silver step)
-		if m.boost.dir == "up" then return (m.boost.alone and "Solo" or m.boost.gap and (short and "Cheapest" or "Still cheapest") or "Busy") .. " \194\183 try " .. coins(b), true end
-		return "Quieter \194\183 back to " .. coins(b), true
+		if m.boost.dir == "up" then return (m.boost.alone and L["Solo"] or m.boost.gap and (short and L["Cheapest"] or L["Still cheapest"]) or L["Busy"]) .. L[" \194\183 try "] .. coins(b), true end
+		return L["Quieter \194\183 back to "] .. coins(b), true
 	end
-	if m.styleHold then return "At " .. coins(p) .. " \194\183 " .. (NS.styleName and NS.styleName() or "your style"), false end
-	if m.watchHold then return short and "Watching your share" or ("At " .. coins(p) .. " \194\183 watching your share"), false end
-	if m.solo and m.soloNext then return "Solo \194\183 next step in " .. m.soloNext .. " min", false end
-	if m.solo and m.best == p and not m.soloTop then return short and "Solo \194\183 holding" or ("Solo \194\183 holding at " .. coins(p)), false end
+	if m.styleHold then return L["At "] .. coins(p) .. " \194\183 " .. (NS.styleName and NS.styleName() or L["your style"]), false end
+	if m.watchHold then return short and L["Watching your share"] or (L["At "] .. coins(p) .. L[" \194\183 watching your share"]), false end
+	if m.solo and m.soloNext then return L["Solo \194\183 next step in "] .. m.soloNext .. L[" min"], false end
+	if m.solo and m.best == p and not m.soloTop then return short and L["Solo \194\183 holding"] or (L["Solo \194\183 holding at "] .. coins(p)), false end
 	if m.solo then
-		if p == b then return "At your solo price " .. coins(b), false end
-		return "Solo price: set " .. coins(b), true
+		if p == b then return L["At your solo price "] .. coins(b), false end
+		return L["Solo price: set "] .. coins(b), true
 	end
-	if not p then return "Set to " .. coins(b), true end
+	if not p then return L["Set to "] .. coins(b), true end
 	if m.evHold then -- (2.27.1: a raise not proven by my own figures: none suggested)
-		return short and "Holding your price" or ("Stay at " .. coins(b) .. " \194\183 cheapest is listed first"), false
+		return short and L["Holding your price"] or (L["Stay at "] .. coins(b) .. L[" \194\183 cheapest is listed first"]), false
 	end
 	if m.evMatch then -- (2.24.0: what each price got me here says the cheapest's price earns more)
-		if p == b then return short and "At the best price" or ("At " .. coins(b) .. " \194\183 earns most here"), false end
-		return "Set " .. coins(b) .. (short and "" or " \194\183 earned more here"), true
+		if p == b then return short and L["At the best price"] or (L["At "] .. coins(b) .. L[" \194\183 earns most here"]), false end
+		return L["Set "] .. coins(b) .. (short and "" or L[" \194\183 earned more here"]), true
 	end
-	if p == b then return short and "At the top price" or "You're at the top price", false end
-	if p > b and p <= (m.top or b) then return "Sharing now \194\183 safe at " .. coins(b), false end -- (shares until the cheapest cuts a step)
-	if p < b then return "Raise to " .. coins(b) .. (short and "" or (m.evOk and " \194\183 earned more" or " \194\183 try it")), true end
-	return "Lower to " .. coins(b) .. (short and "" or " \194\183 get your share"), true
+	if p == b then return short and L["At the top price"] or L["You're at the top price"], false end
+	if p > b and p <= (m.top or b) then return L["Sharing now \194\183 safe at "] .. coins(b), false end -- (shares until the cheapest cuts a step)
+	if p < b then return L["Raise to "] .. coins(b) .. (short and "" or (m.evOk and L[" \194\183 earned more"] or L[" \194\183 try it"])), true end
+	return L["Lower to "] .. coins(b) .. (short and "" or L[" \194\183 get your share"]), true
 end
 
 -- (both read Wuber again at the click: not the prices of the last redraw)
@@ -1961,30 +1963,30 @@ local function tooltip(owner)
 	local m, tip = model, GameTooltip
 	tip:SetOwner(owner, "ANCHOR_RIGHT")
 	tip:ClearLines()
-	tip:AddLine("Wuber HUD", 1, 1, 1)
+	tip:AddLine(L["Wuber HUD"], 1, 1, 1)
 	local function pair(a, b) tip:AddDoubleLine(a, b, 0.7, 0.7, 0.7, 1, 1, 1) end
 	if m.pauseWhy then tip:AddLine(m.pauseWhy, AMBER[1], AMBER[2], AMBER[3], true) end
 	local t, s = earn.today, earn.shift
-	if t then pair("Today", coins(t.copper) .. ", " .. t.rides .. " rides, " .. duration((t.open or 0) * 60) .. " open") end
-	if s then pair(m.status == "OFF" and "Last shift" or "This shift", coins(s.copper) .. ", " .. s.rides .. " rides, " .. duration(s.open) .. " open") end
+	if t then pair(L["Today"], coins(t.copper) .. ", " .. t.rides .. L[" rides, "] .. duration((t.open or 0) * 60) .. L[" open"]) end
+	if s then pair(m.status == "OFF" and L["Last shift"] or L["This shift"], coins(s.copper) .. ", " .. s.rides .. L[" rides, "] .. duration(s.open) .. L[" open"]) end
 	local e = m.traffic
 	if e then
-		pair("Drivers here", e.open .. " open, " .. e.busy .. " busy" .. (e.mine and " (you included)" or ""))
-		if e.lo then pair("Other open drivers' prices", range(e.lo, e.hi)) end
+		pair(L["Drivers here"], e.open .. L[" open, "] .. e.busy .. L[" busy"] .. (e.mine and L[" (you included)"] or ""))
+		if e.lo then pair(L["Other open drivers' prices"], range(e.lo, e.hi)) end
 	end
 	NS.coverLine(tip)
-	pair("Riders who asked you, last hour", tostring(m.asks or 0))
-	if m.places.here and m.places.secs >= 300 then pair("Rides an hour here, all drivers", NS.atLeast(m.places.here.rides)) end
-	pair("Riders with a bounty here", (m.riders or 0) .. (m.bLow and (", " .. range(m.bLow, m.bHigh)) or ""))
+	pair(L["Riders who asked you, last hour"], tostring(m.asks or 0))
+	if m.places.here and m.places.secs >= 300 then pair(L["Rides an hour here, all drivers"], NS.atLeast(m.places.here.rides)) end
+	pair(L["Riders with a bounty here"], (m.riders or 0) .. (m.bLow and (", " .. range(m.bLow, m.bHigh)) or ""))
 	if dr("WuberHourOptedIn") == true then
-		pair("WUBER HOUR", "joined: price capped at " .. coins(W.WUBER_HOUR_PRICE or 6700))
+		pair(L["WUBER HOUR"], L["joined: price capped at "] .. coins(W.WUBER_HOUR_PRICE or 6700))
 	else
-		pair("WUBER HOUR", "not joined today")
+		pair(L["WUBER HOUR"], L["not joined today"])
 	end
-	pair("WUBER HOUR time", (hourText()))
+	pair(L["WUBER HOUR time"], (hourText()))
 	tip:AddLine(" ")
-	tip:AddLine("Driver list: verified summons in all, and in green those of the last hour here. Red is an open driver so cheap that your price no longer shares the bookings with theirs. ~ is a price passed on by others. Amber: busy now, but cuts you out of the share once free again. The light left of each name: green open, amber busy, red cutting you out, purple paused, grey inactive or excluded, blue under 1 gold. Hover a light for what it means.", 0.7, 0.7, 0.7, true)
-	tip:AddLine("Drag to move. /wuhud hides it for now; /wuhud auto, on, off or reset.", 0.7, 0.7, 0.7, true)
+	tip:AddLine(L["Driver list: verified summons in all, and in green those of the last hour here. Red is an open driver so cheap that your price no longer shares the bookings with theirs. ~ is a price passed on by others. Amber: busy now, but cuts you out of the share once free again. The light left of each name: green open, amber busy, red cutting you out, purple paused, grey inactive or excluded, blue under 1 gold. Hover a light for what it means."], 0.7, 0.7, 0.7, true)
+	tip:AddLine(L["Drag to move. /wuhud hides it for now; /wuhud auto, on, off or reset."], 0.7, 0.7, 0.7, true)
 	tip:Show()
 end
 
@@ -1995,31 +1997,31 @@ local function shareTip(owner)
 	tip:SetOwner(owner, "ANCHOR_RIGHT")
 	tip:ClearLines()
 	if s.view == "price" then
-		tip:AddLine(("Your share since you set %s (%s ago)"):format(coins(s.price), duration(time() - (s.since or time()))), 1, 1, 1)
+		tip:AddLine((L["Your share since you set %s (%s ago)"]):format(coins(s.price), duration(time() - (s.since or time()))), 1, 1, 1)
 	else
-		tip:AddLine("Your share of the rides, last hour you were open", 1, 1, 1)
+		tip:AddLine(L["Your share of the rides, last hour you were open"], 1, 1, 1)
 	end
-	tip:AddLine(s.view == "price" and "Click: the last hour instead." or "Click: only since your last price change.", 0.6, 0.8, 1)
+	tip:AddLine(s.view == "price" and L["Click: the last hour instead."] or L["Click: only since your last price change."], 0.6, 0.8, 1)
 	local function pair(a, b, c) tip:AddDoubleLine(a, b, 0.7, 0.7, 0.7, c and c[1] or 1, c and c[2] or 1, c and c[3] or 1) end
-	pair("Your rides", s.mine .. " of " .. s.total .. (s.share and " (" .. percent(s.share) .. ")" or ""))
-	if s.fair and #s.list > 1 then pair("A fair share", ("%.1f rides (%s)"):format(s.expected, percent(s.fair))) end
-	pair("You were open", duration(s.secs))
+	pair(L["Your rides"], s.mine .. L[" of "] .. s.total .. (s.share and " (" .. percent(s.share) .. ")" or ""))
+	if s.fair and #s.list > 1 then pair(L["A fair share"], (L["%.1f rides (%s)"]):format(s.expected, percent(s.fair))) end
+	pair(L["You were open"], duration(s.secs))
 	if #s.list > 1 then
 		tip:AddLine(" ")
-		tip:AddLine("Busiest here while you were open", 1, 1, 1)
+		tip:AddLine(L["Busiest here while you were open"], 1, 1, 1)
 		local shownMe = false
 		for i, d in ipairs(s.list) do
 			if i <= 10 or (d.me and not shownMe) then
 				shownMe = shownMe or d.me
-				local name = d.me and "You" or (d.name and W.ShowName(d.name, "driver") or "?")
-				tip:AddDoubleLine(i .. ". " .. name, d.on .. (d.on == 1 and " ride in " or " rides in ") .. duration(d.s),
+				local name = d.me and L["You"] or (d.name and W.ShowName(d.name, "driver") or "?")
+				tip:AddDoubleLine(i .. ". " .. name, d.on .. (d.on == 1 and L[" ride in "] or L[" rides in "]) .. duration(d.s),
 					d.me and GREEN[1] or 0.7, d.me and GREEN[2] or 0.7, d.me and GREEN[3] or 0.7, 1, 1, 1)
 			end
 		end
 	end
 	NS.coverLine(tip)
 	tip:AddLine(" ")
-	tip:AddLine("Counts app rides that both sides' Wuber confirmed, one per rider a day, for you and for them alike. Rides from plain whispers are in nobody's count, and a few drivers send none. Theirs can arrive 5 minutes late or more, and those of a driver Wuber lost sight of are added when they are back.", 0.7, 0.7, 0.7, true)
+	tip:AddLine(L["Counts app rides that both sides' Wuber confirmed, one per rider a day, for you and for them alike. Rides from plain whispers are in nobody's count, and a few drivers send none. Theirs can arrive 5 minutes late or more, and those of a driver Wuber lost sight of are added when they are back."], 0.7, 0.7, 0.7, true)
 	tip:Show()
 end
 
@@ -2033,16 +2035,16 @@ function NS.placesText(owner) -- (2.45.2: all of it in words, for the plain look
 	local p, tip = model.places, GameTooltip
 	tip:SetOwner(owner, "ANCHOR_RIGHT")
 	tip:ClearLines()
-	tip:AddLine("What one driver would make, by place", 1, 1, 1)
+	tip:AddLine(L["What one driver would make, by place"], 1, 1, 1)
 	NS.coverLine(tip)
 	local w = p.wanted
 	if w then
-		tip:AddLine(("Wanted: %s. %d %s offering %s%s, and no driver anywhere in that zone."):format(tostring(W.PlaceLabel(w.place)),
-			w.riders, w.riders == 1 and "rider is" or "riders are", coins(w.low or 0), (w.high and w.low and w.high > w.low) and (" to " .. coins(w.high)) or ""),
+		tip:AddLine((L["Wanted: %s. %d %s offering %s%s, and no driver anywhere in that zone."]):format(tostring(W.PlaceLabel(w.place)),
+			w.riders, w.riders == 1 and L["rider is"] or L["riders are"], coins(w.low or 0), (w.high and w.low and w.high > w.low) and (L[" to "] .. coins(w.high)) or ""),
 			AMBER[1], AMBER[2], AMBER[3], true)
 	end
 	if p.secs < PLACE_SECS then
-		tip:AddLine("Watched for " .. duration(p.secs) .. " of the 15 minutes this needs.", AMBER[1], AMBER[2], AMBER[3], true)
+		tip:AddLine(L["Watched for "] .. duration(p.secs) .. L[" of the 15 minutes this needs."], AMBER[1], AMBER[2], AMBER[3], true)
 	end
 	local n = 0
 	for _, row in ipairs(p.list) do
@@ -2050,13 +2052,13 @@ function NS.placesText(owner) -- (2.45.2: all of it in words, for the plain look
 			n = n + 1
 			local few = row.seen < PLACE_RIDES or row.few
 			local c = row.here and GREEN or few and GREY or WHITE
-			local why = row.few and " (too few drivers to say)" or row.seen < PLACE_RIDES and " (few rides)" or ""
-			tip:AddDoubleLine(tostring(W.PlaceLabel(row.place)) .. (row.here and " (here)" or "") .. why, row.few and "?" or ("~" .. gold(row.each) .. "/h"), c[1], c[2], c[3], c[1], c[2], c[3])
-			tip:AddLine(("   %s rides/h, %.1f drivers%s"):format(NS.atLeast(row.rides), row.drivers, row.price and (", about " .. coins(math.floor(row.price / 100 + 0.5) * 100)) or ""), 0.6, 0.6, 0.6)
+			local why = row.few and L[" (too few drivers to say)"] or row.seen < PLACE_RIDES and L[" (few rides)"] or ""
+			tip:AddDoubleLine(tostring(W.PlaceLabel(row.place)) .. (row.here and L[" (here)"] or "") .. why, row.few and "?" or ("~" .. gold(row.each) .. "/h"), c[1], c[2], c[3], c[1], c[2], c[3])
+			tip:AddLine((L["   %s rides/h, %.1f drivers%s"]):format(NS.atLeast(row.rides), row.drivers, row.price and (L[", about "] .. coins(math.floor(row.price / 100 + 0.5) * 100)) or ""), 0.6, 0.6, 0.6)
 		end
 	end
-	if n == 0 then tip:AddLine("No rides seen anywhere yet.", 0.7, 0.7, 0.7) end
-	tip:AddLine("All rides seen there in the last hour you were open, at their drivers' prices, shared by the drivers there and you as one more. A place needs 3 different drivers heard before it gets a figure. An estimate: a place far off is heard less well, so it may be better than it looks. Leave some gold for the time it takes to move.", 0.7, 0.7, 0.7, true)
+	if n == 0 then tip:AddLine(L["No rides seen anywhere yet."], 0.7, 0.7, 0.7) end
+	tip:AddLine(L["All rides seen there in the last hour you were open, at their drivers' prices, shared by the drivers there and you as one more. A place needs 3 different drivers heard before it gets a figure. An estimate: a place far off is heard less well, so it may be better than it looks. Leave some gold for the time it takes to move."], 0.7, 0.7, 0.7, true)
 	tip:Show()
 end
 
@@ -2094,10 +2096,10 @@ local function build()
 	NS.nine(frame, "tb_round", 13, "BACKGROUND", -6, { 0.075, 0.065, 0.12 }, 1)
 	frame.title = fs("sub", "LEFT", "bold")
 	frame.title:SetPoint("TOPLEFT", PAD_, -12)
-	frame.title:SetText("Elsewhere")
+	frame.title:SetText(L["Elsewhere"])
 	frame.unit = fs("caption", "RIGHT", "medium", SOFT)
 	frame.unit:SetPoint("TOPRIGHT", -PAD_, -14)
-	frame.unit:SetText("gold an hour, for one driver")
+	frame.unit:SetText(L["gold an hour, for one driver"])
 	frame.head = fs("caption", "LEFT", "bold")
 	frame.head:SetPoint("TOPLEFT", PAD_, -34)
 	frame.head:SetWidth(WIDE - PAD_ * 2)
@@ -2129,7 +2131,7 @@ local function build()
 	frame.cover:SetWordWrap(true)
 	frame.cover:SetWidth(WIDE - PAD_ * 2)
 	frame.foot = fs("caption", "LEFT", "medium", { 0.48, 0.45, 0.57 })
-	frame.foot:SetText("An estimate from the last hour. Hold Shift for more.")
+	frame.foot:SetText(L["An estimate from the last hour. Hold Shift for more."])
 	frame:SetScript("OnUpdate", function(_, dt)
 		if not (owner_ and owner_:IsVisible() and owner_:IsMouseOver()) then
 			owner_ = nil
@@ -2166,13 +2168,13 @@ function draw()
 	-- the answer
 	local b, w, here = p.better, p.wanted, p.here
 	if p.secs < PLACE_SECS then
-		NS.put(frame.head, ("Still measuring: %s of the 15 minutes it needs"):format(duration(p.secs)), AMBER)
+		NS.put(frame.head, (L["Still measuring: %s of the 15 minutes it needs"]):format(duration(p.secs)), AMBER)
 	elseif b then
-		NS.put(frame.head, ("%s: about %s more than here"):format(label(b), gold(b.each - here.each)), GREEN)
+		NS.put(frame.head, (L["%s: about %s more than here"]):format(label(b), gold(b.each - here.each)), GREEN)
 	elseif w then
-		NS.put(frame.head, ("%s: %d waiting, and no driver there"):format(tostring(W.PlaceLabel(w.place)), w.riders), AMBER)
+		NS.put(frame.head, (L["%s: %d waiting, and no driver there"]):format(tostring(W.PlaceLabel(w.place)), w.riders), AMBER)
 	else
-		NS.put(frame.head, "Nowhere clearly better than here", WHITE)
+		NS.put(frame.head, L["Nowhere clearly better than here"], WHITE)
 	end
 	local most = 1
 	for _, row in ipairs(list) do most = math.max(most, row.each or 0) end
@@ -2181,12 +2183,12 @@ function draw()
 		for _, x in pairs(r) do x:SetShown(row ~= nil) end
 		if row then
 			local c = row.here and VIO or here and row.each > here.each and LINE_ or { 0.5, 0.48, 0.6 }
-			NS.put(r.name, label(row) .. (row.here and ", you're here" or ""), row.here and VIO or WHITE)
+			NS.put(r.name, label(row) .. (row.here and L[", you're here"] or ""), row.here and VIO or WHITE)
 			r.each:SetText("~" .. gold(row.each))
 			r.bar:SetWidth(math.max(2, (WIDE - PAD_ * 2) * (row.each or 0) / most))
 			r.bar:SetVertexColor(c[1], c[2], c[3], 1)
 			local rides, n = NS.atLeast(row.rides), math.max(1, math.floor(row.drivers + 0.5))
-			r.sub:SetText(("%s rides an hour%s"):format(rides, row.price and (", about " .. coins(math.floor(row.price / 2500 + 0.5) * 2500)) or ""))
+			r.sub:SetText((L["%s rides an hour%s"]):format(rides, row.price and (L[", about "] .. coins(math.floor(row.price / 2500 + 0.5) * 2500)) or ""))
 			r.drivers:SetText(("%d driver%s"):format(n, n == 1 and "" or "s"))
 		end
 	end
@@ -2200,7 +2202,7 @@ function draw()
 	if #unsure > 0 or #list == 0 then
 		local names = {}
 		for i = 1, math.min(UNSURE, #unsure) do names[i] = label(unsure[i]) end
-		frame.unsure:SetText(#unsure == 0 and "No rides seen anywhere yet." or ("Too early to say: " .. table.concat(names, ", ") .. (#unsure > UNSURE and (" +" .. (#unsure - UNSURE) .. " more") or "")))
+		frame.unsure:SetText(#unsure == 0 and L["No rides seen anywhere yet."] or (L["Too early to say: "] .. table.concat(names, ", ") .. (#unsure > UNSURE and (" +" .. (#unsure - UNSURE) .. L[" more"]) or "")))
 		frame.unsure:ClearAllPoints()
 		frame.unsure:SetPoint("TOPLEFT", PAD_, y)
 		y = y - (frame.unsure:GetStringHeight() or 12) - 6
@@ -2235,7 +2237,7 @@ function NS.placesCard(owner)
 end
 end)()
 
-local LIGHT_NAMES = { "SPEED", "AVAILABLE", "READY" } -- (2.33.2: was FREE, now that free means a gifted ride)
+local LIGHT_NAMES = { L["SPEED"], L["AVAILABLE"], L["READY"] } -- (2.33.2: was FREE, now that free means a gifted ride)
 local function lightTip(owner)
 	local i, tip = owner.index, GameTooltip
 	local l, s = model.lights[i], model.share
@@ -2246,20 +2248,20 @@ local function lightTip(owner)
 	tip:AddLine(l.why, l.colour[1], l.colour[2], l.colour[3], true)
 	if i == 1 then
 		if l.total then
-			pair("Your usual time, request to arrival", l.total .. "s")
-			pair("Invite, joining and your cast starting", math.max(0, l.total - l.cast) .. "s")
-			pair("Cast to arrival", l.cast .. "s")
+			pair(L["Your usual time, request to arrival"], l.total .. "s")
+			pair(L["Invite, joining and your cast starting"], math.max(0, l.total - l.cast) .. "s")
+			pair(L["Cast to arrival"], l.cast .. "s")
 		end
-		if l.others then pair("The others here, request to arrival", l.others .. "s") end
-		tip:AddLine("From your last 20 paid summons with nobody else in line. The light shows WAIT when a rider is in your group and you have not started casting: that part is yours.", 0.7, 0.7, 0.7, true)
+		if l.others then pair(L["The others here, request to arrival"], l.others .. "s") end
+		tip:AddLine(L["From your last 20 paid summons with nobody else in line. The light shows WAIT when a rider is in your group and you have not started casting: that part is yours."], 0.7, 0.7, 0.7, true)
 	elseif i == 2 then
-		pair("Listed, last hour you were open", duration(s.watched))
-		pair("Of that, available (nobody ahead or waiting)", duration(s.free))
-		tip:AddLine("Available drivers are offered to riders first. From 70% green, under 50% red.", 0.7, 0.7, 0.7, true)
+		pair(L["Listed, last hour you were open"], duration(s.watched))
+		pair(L["Of that, available (nobody ahead or waiting)"], duration(s.free))
+		tip:AddLine(L["Available drivers are offered to riders first. From 70% green, under 50% red."], 0.7, 0.7, 0.7, true)
 	else
-		pair("Requests turned away, last hour", tostring(s.turned))
+		pair(L["Requests turned away, last hour"], tostring(s.turned))
 		local shards = dr("IsWarlock") == true and dr("Shards") or nil
-		if shards then pair("Soul shards in your bags", tostring(shards)) end
+		if shards then pair(L["Soul shards in your bags"], tostring(shards)) end
 	end
 	tip:Show()
 end
@@ -2270,68 +2272,68 @@ local function bestTip(owner)
 	tip:ClearLines()
 	if m.boost then -- (2.29.0)
 		local b = m.boost
-		tip:AddLine((NS.styleName and NS.styleName() and (NS.styleName() .. ": ") or "") .. (b.dir == "up" and "one step up" or "one step down"), 1, 1, 1)
-		tip:AddDoubleLine("Your new price", coins(b.to), 0.7, 0.7, 0.7, 1, 1, 1)
+		tip:AddLine((NS.styleName and NS.styleName() and (NS.styleName() .. ": ") or "") .. (b.dir == "up" and L["one step up"] or L["one step down"]), 1, 1, 1)
+		tip:AddDoubleLine(L["Your new price"], coins(b.to), 0.7, 0.7, 0.7, 1, 1, 1)
 		if b.dir == "up" then
-			tip:AddLine(b.alone and "Nobody else is driving here and riders keep coming."
-				or b.gap and ("You're the cheapest open driver here, and at %s you still would be (the next cheapest asks %s). Riders who pick the cheapest still see you first."):format(coins(b.to), coins(b.gap))
-				or ("You're busy (available %d%% of the last 10 minutes) and the other drivers here are busy too."):format(math.floor(b.free * 100 + 0.5)), 0.7, 0.7, 0.7, true)
-			tip:AddLine("A raise counts at once, but coming back down takes 10 minutes to count. So: 25 silver at a time, then it waits 10 minutes before the next step.", AMBER[1], AMBER[2], AMBER[3], true)
+			tip:AddLine(b.alone and L["Nobody else is driving here and riders keep coming."]
+				or b.gap and (L["You're the cheapest open driver here, and at %s you still would be (the next cheapest asks %s). Riders who pick the cheapest still see you first."]):format(coins(b.to), coins(b.gap))
+				or (L["You're busy (available %d%% of the last 10 minutes) and the other drivers here are busy too."]):format(math.floor(b.free * 100 + 0.5)), 0.7, 0.7, 0.7, true)
+			tip:AddLine(L["A raise counts at once, but coming back down takes 10 minutes to count. So: 25 silver at a time, then it waits 10 minutes before the next step."], AMBER[1], AMBER[2], AMBER[3], true)
 		else
-			tip:AddLine(("It's gone quiet since your raise (available %d%% of the last 5 minutes)."):format(math.floor(b.free * 100 + 0.5)), 0.7, 0.7, 0.7, true)
-			tip:AddLine("A lower price takes 10 minutes to count in Wuber's order.", AMBER[1], AMBER[2], AMBER[3], true)
+			tip:AddLine((L["It's gone quiet since your raise (available %d%% of the last 5 minutes)."]):format(math.floor(b.free * 100 + 0.5)), 0.7, 0.7, 0.7, true)
+			tip:AddLine(L["A lower price takes 10 minutes to count in Wuber's order."], AMBER[1], AMBER[2], AMBER[3], true)
 		end
-		tip:AddLine("Happy with the traffic? Just ignore it. Right-click: no step suggestions for 30 minutes.", 0.5, 0.5, 0.5, true)
+		tip:AddLine(L["Happy with the traffic? Just ignore it. Right-click: no step suggestions for 30 minutes."], 0.5, 0.5, 0.5, true)
 		tip:Show()
 		return
 	end
 	if m.watchHold then -- (2.32.0)
 		local w = m.watchHold
-		tip:AddLine("Watching your share", 1, 1, 1)
-		tip:AddLine((w.who and (w.who.name .. " is cheaper at " .. coins(w.who.price)) or "A driver here is cheaper") .. ", but at " .. coins(m.price)
-			.. " you still share the rides Summon me hands out. The button suggests " .. coins(w.to) .. " only once your share at this price drops under 80% of fair.", 0.7, 0.7, 0.7, true)
+		tip:AddLine(L["Watching your share"], 1, 1, 1)
+		tip:AddLine((w.who and (w.who.name .. L[" is cheaper at "] .. coins(w.who.price)) or L["A driver here is cheaper"]) .. L[", but at "] .. coins(m.price)
+			.. L[" you still share the rides Summon me hands out. The button suggests "] .. coins(w.to) .. L[" only once your share at this price drops under 80% of fair."], 0.7, 0.7, 0.7, true)
 		if w.share and w.fair then
-			tip:AddDoubleLine("Your share since your price changed", ("%d%% (fair %d%%)"):format(math.floor(w.share * 100 + 0.5), math.floor(w.fair * 100 + 0.5)), 0.7, 0.7, 0.7, 1, 1, 1)
+			tip:AddDoubleLine(L["Your share since your price changed"], (L["%d%% (fair %d%%)"]):format(math.floor(w.share * 100 + 0.5), math.floor(w.fair * 100 + 0.5)), 0.7, 0.7, 0.7, 1, 1, 1)
 		end
-		if (w.rides or 0) < 8 then tip:AddLine(("%d of 8 rides here to judge by so far."):format(w.rides or 0), 0.5, 0.5, 0.5, true) end
+		if (w.rides or 0) < 8 then tip:AddLine((L["%d of 8 rides here to judge by so far."]):format(w.rides or 0), 0.5, 0.5, 0.5, true) end
 		tip:Show()
 		return
 	end
-	tip:AddLine(m.solo and "Solo price" or "Top price", 1, 1, 1)
+	tip:AddLine(m.solo and L["Solo price"] or L["Top price"], 1, 1, 1)
 	if m.solo and m.soloNext then
-		tip:AddLine(("Nobody else is driving here. Next 25 silver step in %d min, if riders keep coming (up to your solo price %s)."):format(m.soloNext, coins(m.soloCap or 0)), 0.7, 0.7, 0.7, true)
+		tip:AddLine((L["Nobody else is driving here. Next 25 silver step in %d min, if riders keep coming (up to your solo price %s)."]):format(m.soloNext, coins(m.soloCap or 0)), 0.7, 0.7, 0.7, true)
 		tip:Show()
 		return
 	end
 	if m.solo and m.best == m.price and not m.soloTop then
-		tip:AddLine("Nobody else is driving here, but riders aren't keeping you busy, so the price holds. /wuhud solo 3g sets the top of the steps.", 0.7, 0.7, 0.7, true)
+		tip:AddLine(L["Nobody else is driving here, but riders aren't keeping you busy, so the price holds. /wuhud solo 3g sets the top of the steps."], 0.7, 0.7, 0.7, true)
 		tip:Show()
 		return
 	end
 	if m.solo then
-		tip:AddDoubleLine("Your new price", coins(m.best), 0.7, 0.7, 0.7, 1, 1, 1)
-		tip:AddLine("No other driver is open here. When one comes, this button goes back to the top price: lower yours soon then, as a lower price counts only after 10 minutes. /wuhud solo 3g sets this price.", 0.7, 0.7, 0.7, true)
+		tip:AddDoubleLine(L["Your new price"], coins(m.best), 0.7, 0.7, 0.7, 1, 1, 1)
+		tip:AddLine(L["No other driver is open here. When one comes, this button goes back to the top price: lower yours soon then, as a lower price counts only after 10 minutes. /wuhud solo 3g sets this price."], 0.7, 0.7, 0.7, true)
 	elseif m.best then
 		if NS.priceTip then NS.priceTip(m, tip) end
 		if m.evHold then
-			tip:AddLine("A dearer price would still share the bookings Wuber hands out itself, but riders who pick from the lists or search see the cheapest first, and where a dearer price was tried it lost the rides. So the button only suggests going up once your own figures show it earned more here.", AMBER[1], AMBER[2], AMBER[3], true)
+			tip:AddLine(L["A dearer price would still share the bookings Wuber hands out itself, but riders who pick from the lists or search see the cheapest first, and where a dearer price was tried it lost the rides. So the button only suggests going up once your own figures show it earned more here."], AMBER[1], AMBER[2], AMBER[3], true)
 			tip:AddLine(" ")
 		end
-		tip:AddDoubleLine("Worked out from", coins(m.bestFrom), 0.7, 0.7, 0.7, 1, 1, 1)
-		tip:AddDoubleLine("Your new price", coins(m.best), 0.7, 0.7, 0.7, 1, 1, 1)
-		tip:AddDoubleLine("The most that shares now", coins(m.top), 0.7, 0.7, 0.7, 1, 1, 1)
+		tip:AddDoubleLine(L["Worked out from"], coins(m.bestFrom), 0.7, 0.7, 0.7, 1, 1, 1)
+		tip:AddDoubleLine(L["Your new price"], coins(m.best), 0.7, 0.7, 0.7, 1, 1, 1)
+		tip:AddDoubleLine(L["The most that shares now"], coins(m.top), 0.7, 0.7, 0.7, 1, 1, 1)
 		if m.price and m.price > m.best and m.price <= m.top then
-			tip:AddLine(("You share now at %s, but if the cheapest driver cuts one step, only %s still shares. The button sets that safe price."):format(coins(m.price), coins(m.best)), AMBER[1], AMBER[2], AMBER[3], true)
+			tip:AddLine((L["You share now at %s, but if the cheapest driver cuts one step, only %s still shares. The button sets that safe price."]):format(coins(m.price), coins(m.best)), AMBER[1], AMBER[2], AMBER[3], true)
 		end
 		local usual, n = NS.usualPrice(m.place)
-		if usual then tip:AddDoubleLine("Usual price here (7 days, " .. n .. " drivers)", coins(usual), 0.7, 0.7, 0.7, 1, 1, 1) end
+		if usual then tip:AddDoubleLine(L["Usual price here (7 days, "] .. n .. L[" drivers)"], coins(usual), 0.7, 0.7, 0.7, 1, 1, 1) end
 		if m.busyLow then
-			tip:AddLine(("%s (%s) is busy now and sets this price: when free again in a few minutes, they are the cheapest here. Your lower price takes 10 minutes to count, so this plans ahead."):format(m.busyLow.name, coins(m.busyLow.price)), AMBER[1], AMBER[2], AMBER[3], true)
+			tip:AddLine((L["%s (%s) is busy now and sets this price: when free again in a few minutes, they are the cheapest here. Your lower price takes 10 minutes to count, so this plans ahead."]):format(m.busyLow.name, coins(m.busyLow.price)), AMBER[1], AMBER[2], AMBER[3], true)
 		end
-		if m.price and m.price > m.top then tip:AddLine("You're too dear to share now. A lower price counts after 10 minutes.", RED[1], RED[2], RED[3], true) end
-		tip:AddLine("The most you can ask and still share the rides Wuber hands out here. Click to set your price to it.", 1, 1, 1, true)
-		tip:AddLine("An equal share when a rider books the place, while you're open with nobody waiting, with room for the cheapest to drop one more step. Riders who pick by hand or on the map see the cheapest first.", 0.7, 0.7, 0.7, true)
-		tip:AddLine("But Summon me names your own price to the rider, and the driver lists and searches show the cheapest first, so a dearer price can still lose riders. The HUD measures what each price really gets you here and goes by that once it knows.", 0.7, 0.7, 0.7, true)
+		if m.price and m.price > m.top then tip:AddLine(L["You're too dear to share now. A lower price counts after 10 minutes."], RED[1], RED[2], RED[3], true) end
+		tip:AddLine(L["The most you can ask and still share the rides Wuber hands out here. Click to set your price to it."], 1, 1, 1, true)
+		tip:AddLine(L["An equal share when a rider books the place, while you're open with nobody waiting, with room for the cheapest to drop one more step. Riders who pick by hand or on the map see the cheapest first."], 0.7, 0.7, 0.7, true)
+		tip:AddLine(L["But Summon me names your own price to the rider, and the driver lists and searches show the cheapest first, so a dearer price can still lose riders. The HUD measures what each price really gets you here and goes by that once it knows."], 0.7, 0.7, 0.7, true)
 	else
 		tip:AddLine(m.bestWhy, AMBER[1], AMBER[2], AMBER[3], true)
 	end
@@ -2395,7 +2397,7 @@ local PAD, GAP = 10, 6
 local PALE, NIGHT, VIOLET = { 0.85, 0.85, 0.93 }, { 0.03, 0.03, 0.08 }, { 0.66, 0.45, 0.96 }
 local TOKEN = { [WHITE] = "white", [GREY] = "muted", [RED] = "red" }
 local STATUS = { OPEN = GREEN, PAUSED = AMBER, OFF = GREY }
-local STATUS_WORD = { OPEN = "Open", PAUSED = "Paused", OFF = "Closed" }
+local STATUS_WORD = { OPEN = L["Open"], PAUSED = L["Paused"], OFF = L["Closed"] }
 local looks = {}
 
 function NS.theme() return T end
@@ -2480,15 +2482,15 @@ local function setLook(v)
 	NS.placeLog(hud)
 end
 function NS.setLook(v)
-	if not T and v ~= "plain" then return say("Wuber's design parts aren't there, so only the plain look works.") end
+	if not T and v ~= "plain" then return say(L["Wuber's design parts aren't there, so only the plain look works."]) end
 	setLook(v)
-	say(v == "dash" and "The dashboard look." or v == "glass" and "The small windscreen look." or "The plain look.")
+	say(v == "dash" and L["The dashboard look."] or v == "glass" and L["The small windscreen look."] or L["The plain look."])
 end
 local function switchTip(owner)
 	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
 	GameTooltip:ClearLines()
-	GameTooltip:AddLine(NS.look() == "dash" and "To the small see-through look" or "To the full dashboard", 1, 1, 1)
-	GameTooltip:AddLine("/wuhud look plain gives the old one.", 0.7, 0.7, 0.7, true)
+	GameTooltip:AddLine(NS.look() == "dash" and L["To the small see-through look"] or L["To the full dashboard"], 1, 1, 1)
+	GameTooltip:AddLine(L["/wuhud look plain gives the old one."], 0.7, 0.7, 0.7, true)
 	GameTooltip:Show()
 end
 
@@ -2568,12 +2570,12 @@ local function chartTip(owner)
 	local m, tip = model, GameTooltip
 	tip:SetOwner(owner, "ANCHOR_RIGHT")
 	tip:ClearLines()
-	tip:AddLine("Rides here, last hour", 1, 1, 1)
+	tip:AddLine(L["Rides here, last hour"], 1, 1, 1)
 	local mine, all = 0, 0
 	for _, v in ipairs(byBlock(m.place)) do mine, all = mine + v[1], all + v[2] end
-	tip:AddDoubleLine("Yours", tostring(math.floor(mine + 0.5)), 0.7, 0.7, 0.7, 1, 1, 1)
-	tip:AddDoubleLine("Everybody's", tostring(math.floor(all + 0.5)), 0.7, 0.7, 0.7, 1, 1, 1)
-	tip:AddLine("Each bar is 5 minutes. The others' rides arrive about 5 minutes late, so the last bars still grow. Nothing is counted while you're closed.", 0.7, 0.7, 0.7, true)
+	tip:AddDoubleLine(L["Yours"], tostring(math.floor(mine + 0.5)), 0.7, 0.7, 0.7, 1, 1, 1)
+	tip:AddDoubleLine(L["Everybody's"], tostring(math.floor(all + 0.5)), 0.7, 0.7, 0.7, 1, 1, 1)
+	tip:AddLine(L["Each bar is 5 minutes. The others' rides arrive about 5 minutes late, so the last bars still grow. Nothing is counted while you're closed."], 0.7, 0.7, 0.7, true)
 	tip:Show()
 end
 
@@ -2600,11 +2602,11 @@ local function buildDash(root)
 	s.label = T.Text(s, "caption", "white", "CENTER", "bold")
 	s.label:SetPoint("CENTER", 0, 0)
 	s.label:SetWidth(104)
-	f.view = pill(f, 44, 20, "Small", function() setLook("glass") end, switchTip)
+	f.view = pill(f, 44, 20, L["Small"], function() setLook("glass") end, switchTip)
 	f.view:SetPoint("TOPRIGHT", -PAD, -PAD)
-	f.log = pill(f, 34, 20, "Log", function() NS.toggleLog() end)
+	f.log = pill(f, 34, 20, L["Log"], function() NS.toggleLog() end)
 	f.log:SetPoint("TOPRIGHT", -(PAD + 48), -PAD)
-	f.radarBtn = pill(f, 44, 20, "Map", function() if NS.toggleRadar then NS.toggleRadar() end end)
+	f.radarBtn = pill(f, 44, 20, L["Map"], function() if NS.toggleRadar then NS.toggleRadar() end end)
 	f.radarBtn:SetPoint("TOPRIGHT", -(PAD + 90), -PAD)
 
 	local y = PAD + 20 + GAP
@@ -2624,14 +2626,14 @@ local function buildDash(root)
 	c.when = label(c, "caption", "muted", "RIGHT", "medium", "TOPRIGHT", -12, -8, 134)
 	c.big = label(c, "display", "white", "RIGHT", "bold", "TOPRIGHT", -12, -22, 140)
 	c.hour = label(c, "caption", "muted", "RIGHT", "medium", "TOPRIGHT", -12, -52, 134)
-	c.hour:SetText("gold an hour")
+	c.hour:SetText(L["gold an hour"])
 	c.word = label(c, "sub", "white", "RIGHT", "bold", "TOPRIGHT", -12, -70, 138)
 	c.rides = label(c, "caption", "muted", "RIGHT", "medium", "TOPRIGHT", -12, -86, 134)
 	y = y + 106 + GAP
 
 	f.lights = {}
 	local each = (w - GAP * 2) / 3
-	for i, name in ipairs({ "Speed", "Available", "Ready" }) do
+	for i, name in ipairs({ L["Speed"], L["Available"], L["Ready"] }) do
 		local l = card(f, PAD + (each + GAP) * (i - 1), y, each, 40, lightTip)
 		l.index = i
 		l.name = label(l, "caption", "muted", "CENTER", "medium", "TOP", 0, -5, each - 8)
@@ -2644,7 +2646,7 @@ local function buildDash(root)
 	c = card(f, PAD, y, w, 78, chartTip)
 	f.chart = c
 	c.title = label(c, "caption", "white", "LEFT", "medium", "TOPLEFT", 12, -7, 120)
-	c.title:SetText("Rides, last hour")
+	c.title:SetText(L["Rides, last hour"])
 	c.pace = label(c, "caption", "muted", "RIGHT", "medium", "TOPRIGHT", -12, -7, 110)
 	c.bars = {}
 	local step = (w - 24 + 3) / BARS
@@ -2655,17 +2657,17 @@ local function buildDash(root)
 		c.bars[i] = b
 	end
 	c.from = label(c, "caption", "muted", "LEFT", "medium", "BOTTOMLEFT", 12, 5, 76)
-	c.from:SetText("1 hour ago")
+	c.from:SetText(L["1 hour ago"])
 	c.key = label(c, "caption", "muted", "CENTER", "medium", "BOTTOM", 0, 5, 90)
 	c.to = label(c, "caption", "muted", "RIGHT", "medium", "BOTTOMRIGHT", -12, 5, 40)
-	c.to:SetText("now")
+	c.to:SetText(L["now"])
 	y = y + 78 + GAP
 
 	f.infoTop = y
 	c = card(f, PAD, y, w, 10, tooltip)
 	f.info = c
 	c.lines = {}
-	for i, name in ipairs({ "Your price", "Traffic", "Asked you", "Elsewhere", "WUBER HOUR" }) do
+	for i, name in ipairs({ L["Your price"], L["Traffic"], L["Asked you"], L["Elsewhere"], L["WUBER HOUR"] }) do
 		local at = -(7 + ROW * (i - 1))
 		c.lines[i] = {
 			label = label(c, "caption", "muted", "LEFT", "medium", "TOPLEFT", 12, at, 74),
@@ -2703,15 +2705,15 @@ end
 ;(function()
 local DOT = "Interface\\AddOns\\WuberHud\\Media\\dot"
 local function stateOf(d)
-	if d.quiet then return { 110, 110, 120 }, "Inactive", ("Not heard for %d minutes and no new rides in 5, though Wuber still lists them. Left out of the top price and your fair share."):format(d.quiet) end
-	if d.odd then return { 110, 110, 120 }, "Excluded", "Over 3 times the usual price here (the middle price of the last 7 days), such as a quest summon chain. Left out of the top price and your fair share." end
-	if d.standing == 5 then return { 90, 150, 230 }, "Under 1 gold", "A fare only an older Wuber allows. Wuber 3 lists them last, and they set no shared price." end
-	if d.hurts then return { 235, 85, 85 }, "Open, and cutting you out", "Open, and so cheap that your price no longer shares the bookings with theirs." end
-	if d.soon then return { 245, 180, 65 }, "Busy, then cutting you out", "Busy now, but cuts you out of the share once free again." end
-	if d.state == "paused" then return { 150, 140, 175 }, "Paused", "Paused: riders aren't offered them." end
-	if d.state == "busy" then return { 245, 180, 65 }, "Busy", "Serving a rider right now." end
-	if d.state == "full" then return { 245, 180, 65 }, "Full", "Their group is full." end
-	return { 90, 230, 115 }, "Open", "Open and taking riders."
+	if d.quiet then return { 110, 110, 120 }, L["Inactive"], (L["Not heard for %d minutes and no new rides in 5, though Wuber still lists them. Left out of the top price and your fair share."]):format(d.quiet) end
+	if d.odd then return { 110, 110, 120 }, L["Excluded"], L["Over 3 times the usual price here (the middle price of the last 7 days), such as a quest summon chain. Left out of the top price and your fair share."] end
+	if d.standing == 5 then return { 90, 150, 230 }, L["Under 1 gold"], L["A fare only an older Wuber allows. Wuber 3 lists them last, and they set no shared price."] end
+	if d.hurts then return { 235, 85, 85 }, L["Open, and cutting you out"], L["Open, and so cheap that your price no longer shares the bookings with theirs."] end
+	if d.soon then return { 245, 180, 65 }, L["Busy, then cutting you out"], L["Busy now, but cuts you out of the share once free again."] end
+	if d.state == "paused" then return { 150, 140, 175 }, L["Paused"], L["Paused: riders aren't offered them."] end
+	if d.state == "busy" then return { 245, 180, 65 }, L["Busy"], L["Serving a rider right now."] end
+	if d.state == "full" then return { 245, 180, 65 }, L["Full"], L["Their group is full."] end
+	return { 90, 230, 115 }, L["Open"], L["Open and taking riders."]
 end
 -- the text for a row's name: the light, then the name
 function NS.driverName(d)
@@ -2736,21 +2738,21 @@ function NS.driverLight(r, d)
 			GameTooltip:AddLine(x.name or "?", 1, 1, 1)
 			GameTooltip:AddLine(head, c[1] / 255, c[2] / 255, c[3] / 255)
 			GameTooltip:AddLine(words, 0.8, 0.8, 0.8, true)
-			if x.scout then GameTooltip:AddLine("Seen by your scout, not by this character.", 0.6, 0.6, 0.65, true) end
-			if x.rankOld then GameTooltip:AddLine(x.rank and "Their ride count is the last one known: nobody hears them directly right now." or "No ride count: other players' lists don't say how many rides a driver has.", 0.6, 0.6, 0.65, true) end
-			if x.told then GameTooltip:AddLine("~ before the price: passed on by other drivers, not heard from them.", 0.6, 0.6, 0.65, true) end
+			if x.scout then GameTooltip:AddLine(L["Seen by your scout, not by this character."], 0.6, 0.6, 0.65, true) end
+			if x.rankOld then GameTooltip:AddLine(x.rank and L["Their ride count is the last one known: nobody hears them directly right now."] or L["No ride count: other players' lists don't say how many rides a driver has."], 0.6, 0.6, 0.65, true) end
+			if x.told then GameTooltip:AddLine(L["~ before the price: passed on by other drivers, not heard from them."], 0.6, 0.6, 0.65, true) end
 			-- (2.32.1) when they last got a ride, and when Wuber last heard them
 			if NS.driverSeen and x.key then
 				local ride, saw, heard = NS.driverSeen(x.key)
 				local function ago(sec)
 					if not sec then return "-" end
-					if sec < 60 then return math.floor(sec) .. " s ago" end
-					if sec < 3600 then return math.floor(sec / 60) .. " min ago" end
-					return math.floor(sec / 3600) .. " h " .. math.floor(sec % 3600 / 60) .. " min ago"
+					if sec < 60 then return math.floor(sec) .. L[" s ago"] end
+					if sec < 3600 then return math.floor(sec / 60) .. L[" min ago"] end
+					return math.floor(sec / 3600) .. L[" h "] .. math.floor(sec % 3600 / 60) .. L[" min ago"]
 				end
 				GameTooltip:AddLine(" ")
-				GameTooltip:AddDoubleLine("Last ride", ride and (saw and ago(ride) or ("none in the " .. ago(ride):gsub(" ago", "") .. " heard")) or "-", 0.7, 0.7, 0.7, 1, 1, 1)
-				GameTooltip:AddDoubleLine("Last heard", ago(heard), 0.7, 0.7, 0.7, 1, 1, 1)
+				GameTooltip:AddDoubleLine(L["Last ride"], ride and (saw and ago(ride) or (L["none in the "] .. ago(ride):gsub(" ago", "") .. L[" heard"])) or "-", 0.7, 0.7, 0.7, 1, 1, 1)
+				GameTooltip:AddDoubleLine(L["Last heard"], ago(heard), 0.7, 0.7, 0.7, 1, 1, 1)
 			end
 			GameTooltip:Show()
 		end)
@@ -2780,8 +2782,8 @@ function NS.listWheel(f)
 end
 -- The line under a list: nobody, or which of them are shown
 function NS.listFoot(n, from, most)
-	if n == 0 then return "No other drivers here" end
-	return n > most and ("%d to %d of %d, scroll for more"):format(from + 1, math.min(n, from + most), n) or nil
+	if n == 0 then return L["No other drivers here"] end
+	return n > most and (L["%d to %d of %d, scroll for more"]):format(from + 1, math.min(n, from + most), n) or nil
 end
 
 ---------------------------------------------------------------------------
@@ -2801,7 +2803,7 @@ function NS.hereList(m)
 			unknown = d.rank == nil and got == 0 }
 	end
 	if m.place and m.status ~= "OFF" then
-		out[#out + 1] = { me = true, name = "You", got = math.floor((all[ME] or 0) + 0.5), total = tonumber(dr("RankCount")), price = m.price }
+		out[#out + 1] = { me = true, name = L["You"], got = math.floor((all[ME] or 0) + 0.5), total = tonumber(dr("RankCount")), price = m.price }
 	end
 	table.sort(out, function(a, b)
 		if a.got ~= b.got then return a.got > b.got end
@@ -2813,7 +2815,7 @@ function NS.hereList(m)
 end
 local function ago(s)
 	if not s then return "-" end
-	return s < 60 and "now" or s < 3600 and math.floor(s / 60) .. " min" or math.floor(s / 3600) .. " h"
+	return s < 60 and "now" or s < 3600 and math.floor(s / 60) .. L[" min"] or math.floor(s / 3600) .. L[" h"]
 end
 local function word_(parent, x, w, justify)
 	local th = NS.theme and NS.theme()
@@ -2852,13 +2854,13 @@ function NS.hereDraw(panel, m)
 	local list, soft = NS.hereList(m), { 0.67, 0.64, 0.75 }
 	from = math.max(0, math.min(from, #list - most))
 	local h = line(1)
-	put_(h.name, "Busiest here", WHITE) put_(h.got, "last hour", soft) put_(h.total, "total", soft) put_(h.last, "last ride", soft) put_(h.price, "price", soft)
+	put_(h.name, L["Busiest here"], WHITE) put_(h.got, L["last hour"], soft) put_(h.total, L["total"], soft) put_(h.last, L["last ride"], soft) put_(h.price, L["price"], soft)
 	for i = 2, math.max(#lines, most + 1) do
 		local r, e = line(i), i <= most + 1 and list[i - 1 + from] or nil
 		if e then
 			local c = e.me and { 0.72, 0.58, 1 } or WHITE
-			put_(r.name, e.me and "You" or NS.driverName(e.d), c)
-			put_(r.got, e.unknown and "not known" or tostring(e.got), e.got > 0 and GREEN or soft)
+			put_(r.name, e.me and L["You"] or NS.driverName(e.d), c)
+			put_(r.got, e.unknown and L["not known"] or tostring(e.got), e.got > 0 and GREEN or soft)
 			put_(r.total, e.total and tostring(e.total) or "-", soft)
 			put_(r.last, e.me and "" or ago(e.ago), soft)
 			put_(r.price, e.price and ((e.d and e.d.told and "~" or "") .. coins(e.price)) or "-", c)
@@ -2866,7 +2868,7 @@ function NS.hereDraw(panel, m)
 		for _, fs in pairs(r) do if fs.SetText then fs:SetShown(e ~= nil) end end
 		NS.driverLight(r, e and e.d or nil)
 	end
-	local foot = #list == 0 and "No drivers here yet" or #list > most and ("%d to %d of %d, scroll for more"):format(from + 1, math.min(#list, from + most), #list) or ""
+	local foot = #list == 0 and L["No drivers here yet"] or #list > most and (L["%d to %d of %d, scroll for more"]):format(from + 1, math.min(#list, from + most), #list) or ""
 	put_(box.foot, foot, soft)
 	box.foot:ClearAllPoints()
 	box.foot:SetPoint("TOPLEFT", 6, -(TOP_ + LINE_ * most))
@@ -2883,7 +2885,7 @@ local function drawRows(rows_, more, m, most, fixed, top, line)
 			ink(r.name, NS.driverName(d), colour, fixed)
 			if r.rank then
 				local got = m.share.all[d.key] or 0
-				ink(r.rank, (d.rank and tostring(d.rank) or "-") .. (got > 0 and (" |cff" .. (light() and "2c7338" or "59e673") .. "+" .. got .. "|r") or ""), GREY, fixed)
+				ink(r.rank, (d.rank and tostring(d.rank) or "-") .. (got > 0 and (L[" |cff"] .. (light() and "2c7338" or "59e673") .. "+" .. got .. "|r") or ""), GREY, fixed)
 			end
 			ink(r.price, (d.told and "~" or "") .. coins(d.price), colour, fixed)
 		end
@@ -2934,12 +2936,12 @@ local function drawDash(f, m)
 	local compare = #s.list > 1 and s.total > 0
 	c.gauge.set(compare and (s.share or 0) or nil, compare and s.fair or nil, sure and colour or "accent")
 	ink(c.part, compare and percent(s.share or 0) or "-", WHITE)
-	ink(c.fair, compare and ("fair " .. percent(s.fair or 0)) or (s.view == "price" and "new price" or "no share yet"), GREY)
-	c.when:SetText(m.status == "OFF" and "Last shift" or "This shift")
+	ink(c.fair, compare and (L["fair "] .. percent(s.fair or 0)) or (s.view == "price" and L["new price"] or L["no share yet"]), GREY)
+	c.when:SetText(m.status == "OFF" and L["Last shift"] or L["This shift"])
 	ink(c.big, bigRate(earn.shiftRate), WHITE)
 	ink(c.word, sentence(title), colour)
-	c.rides:SetText((#s.list > 1 and (s.mine .. " of " .. s.total .. " rides") or (s.mine .. (s.mine == 1 and " ride" or " rides")))
-		.. (s.view == "price" and " · this price" or ""))
+	c.rides:SetText((#s.list > 1 and (s.mine .. L[" of "] .. s.total .. L[" rides"]) or (s.mine .. (s.mine == 1 and L[" ride"] or L[" rides"])))
+		.. (s.view == "price" and L[" · this price"] or ""))
 
 	for i, l in ipairs(m.lights) do ink(f.lights[i].value, #l.value > 4 and l.value or sentence(l.value), l.colour) end
 
@@ -2958,25 +2960,25 @@ local function drawDash(f, m)
 		b.mine:SetShown(v[1] > 0)
 	end
 	local here = m.places.here
-	c.pace:SetText(here and m.places.secs >= 300 and (NS.atLeast(here.rides) .. " an hour here") or "measuring")
-	c.key:SetText(T.Code and (T.Code("accent") .. "You|r and others") or "You and others")
+	c.pace:SetText(here and m.places.secs >= 300 and (NS.atLeast(here.rides) .. L[" an hour here"]) or L["measuring"])
+	c.key:SetText(T.Code and (T.Code("accent") .. L["You|r and others"]) or L["You and others"])
 
-	local L = f.info.lines
-	ink(L[1].value, (m.price and coins(m.price) or "-") .. (m.status == "OPEN" and not m.listed and " (not listed)" or ""), m.listed and WHITE or GREY)
+	local lines = f.info.lines
+	ink(lines[1].value, (m.price and coins(m.price) or "-") .. (m.status == "OPEN" and not m.listed and L[" (not listed)"] or ""), m.listed and WHITE or GREY)
 	local e = m.traffic
-	ink(L[2].value, e and ("%d open, %d busy, %d waiting"):format(e.open, e.busy, e.waiting) or "nobody heard here", NS.partial() and AMBER or e and WHITE or GREY)
-	ink(L[3].value, m.asks .. " in the last hour", m.asks > 0 and WHITE or GREY)
+	ink(lines[2].value, e and (L["%d open, %d busy, %d waiting"]):format(e.open, e.busy, e.waiting) or L["nobody heard here"], NS.partial() and AMBER or e and WHITE or GREY)
+	ink(lines[3].value, m.asks .. L[" in the last hour"], m.asks > 0 and WHITE or GREY)
 	local p = m.places
 	if p.better then
-		ink(L[4].value, tostring(W.PlaceLabel(p.better.place)) .. " ~" .. gold(p.better.each) .. "/h", GREEN)
+		ink(lines[4].value, tostring(W.PlaceLabel(p.better.place)) .. " ~" .. gold(p.better.each) .. "/h", GREEN)
 	elseif p.wanted then
-		ink(L[4].value, "Wanted: " .. tostring(W.PlaceLabel(p.wanted.place)) .. ", " .. coins(p.wanted.low or 0), AMBER)
+		ink(lines[4].value, L["Wanted: "] .. tostring(W.PlaceLabel(p.wanted.place)) .. ", " .. coins(p.wanted.low or 0), AMBER)
 	else
-		ink(L[4].value, p.secs < PLACE_SECS and ("measuring, " .. duration(p.secs) .. " of 15m") or "nowhere clearly better", GREY)
+		ink(lines[4].value, p.secs < PLACE_SECS and (L["measuring, "] .. duration(p.secs) .. L[" of 15m"]) or L["nowhere clearly better"], GREY)
 	end
 	local soon = call("WuberHourWindow", W.WuberHourWindow) ~= nil
-	for _, fs in pairs(L[5]) do fs:SetShown(soon) end
-	if soon then ink(L[5].value, hourText()) end
+	for _, fs in pairs(lines[5]) do fs:SetShown(soon) end
+	if soon then ink(lines[5].value, hourText()) end
 	local h = 14 + ROW * (soon and 5 or 4) - 2
 	f.info:SetHeight(h)
 	local y = f.infoTop + h + GAP
@@ -3013,9 +3015,9 @@ local function buildGlass(root)
 		return fs
 	end
 	f.state = words_("caption", WHITE, "LEFT", "bold", "TOPLEFT", 12, -11, 118)
-	f.view = pill(f, 34, 18, "Big", function() setLook("dash") end, switchTip)
+	f.view = pill(f, 34, 18, L["Big"], function() setLook("dash") end, switchTip)
 	f.view:SetPoint("TOPRIGHT", -10, -9)
-	f.log = pill(f, 34, 18, "Log", function() NS.toggleLog() end)
+	f.log = pill(f, 34, 18, L["Log"], function() NS.toggleLog() end)
 	f.log:SetPoint("TOPRIGHT", -48, -9)
 	f.big = words_("hero", WHITE, "CENTER", "bold", "TOP", 0, -31, w)
 	f.hour = words_("caption", PALE, "CENTER", "medium", "TOP", 0, -75, w)
@@ -3065,10 +3067,10 @@ end
 -- What needs me, in a few words, or nil: a rider waiting, not ready, or a price nobody shares.
 local function trouble(m)
 	local speed, ready = m.lights[1], m.lights[3]
-	if speed.value:find("^WAIT") then return "Rider waiting: start the summon", RED end
+	if speed.value:find("^WAIT") then return L["Rider waiting: start the summon"], RED end
 	if m.status == "OFF" then return nil end
 	if ready.colour == RED or ready.colour == AMBER then return sentence(ready.value), ready.colour end
-	if m.top and m.price and m.price > m.top then return "Too dear to share the rides", RED end
+	if m.top and m.price and m.price > m.top then return L["Too dear to share the rides"], RED end
 	return nil
 end
 
@@ -3077,7 +3079,7 @@ local function drawGlass(f, m)
 	local where = m.place and tostring(W.PlaceLabel(m.place)) or nil
 	ink(f.state, STATUS_WORD[m.status] .. (where and (" · " .. where) or ""), STATUS[m.status], true)
 	ink(f.big, bigRate(earn.shiftRate), WHITE, true)
-	f.hour:SetText(m.status == "OFF" and "gold an hour, last shift" or "gold an hour, this shift")
+	f.hour:SetText(m.status == "OFF" and L["gold an hour, last shift"] or L["gold an hour, this shift"])
 
 	local _, colour, sure = verdict(m)
 	local w, compare = SLIM - 24, #s.list > 1 and s.total > 0
@@ -3091,8 +3093,8 @@ local function drawGlass(f, m)
 		f.share.mark:ClearAllPoints()
 		f.share.mark:SetPoint("TOPLEFT", w * math.min(1, s.fair or 0) - 1, 0)
 	end
-	ink(f.share.you, compare and ("You " .. percent(s.share or 0) .. " of " .. s.total) or "No share yet", sure and colour or WHITE, true)
-	f.share.fair:SetText(compare and ("Fair " .. percent(s.fair or 0)) or "")
+	ink(f.share.you, compare and (L["You "] .. percent(s.share or 0) .. L[" of "] .. s.total) or L["No share yet"], sure and colour or WHITE, true)
+	f.share.fair:SetText(compare and (L["Fair "] .. percent(s.fair or 0)) or "")
 
 	local speed, e = m.lights[1], m.traffic
 	ink(f.nums[1], #speed.value > 4 and speed.value or sentence(speed.value), speed.colour, true)
@@ -3148,7 +3150,7 @@ function NS.drawLook(root, m)
 			return true
 		end
 		T = nil
-		say("|cffff5050The new look failed, so this is the plain one:|r " .. tostring(why))
+		say(L["|cffff5050The new look failed, so this is the plain one:|r "] .. tostring(why))
 	end
 	for _, f in pairs(looks) do f:Hide() end
 	root.plain:Show()
@@ -3195,8 +3197,8 @@ local function build()
 	grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
 	grip:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:AddLine("Drag to resize", 1, 1, 1)
-		GameTooltip:AddLine(("Now %d%%. The menu has sizes too; /wuhud reset puts it back."):format(math.floor(f:GetScale() * 100 + 0.5)), 0.8, 0.8, 0.8, true)
+		GameTooltip:AddLine(L["Drag to resize"], 1, 1, 1)
+		GameTooltip:AddLine((L["Now %d%%. The menu has sizes too; /wuhud reset puts it back."]):format(math.floor(f:GetScale() * 100 + 0.5)), 0.8, 0.8, 0.8, true)
 		GameTooltip:Show()
 	end)
 	grip:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -3232,7 +3234,7 @@ local function build()
 
 	f.title = text(p, "LEFT", "GameFontNormalSmall")
 	f.title:SetPoint("TOPLEFT", PAD, -PAD)
-	f.title:SetText("Wuber HUD")
+	f.title:SetText(L["Wuber HUD"])
 	f.status = text(p, "RIGHT", "GameFontNormalSmall")
 	f.status:SetPoint("TOPRIGHT", -PAD, -PAD)
 
@@ -3248,7 +3250,7 @@ local function build()
 	logLight:SetColorTexture(1, 1, 1, 0.12)
 	logs.label = text(logs, "CENTER")
 	logs.label:SetPoint("CENTER")
-	logs.label:SetText("Log")
+	logs.label:SetText(L["Log"])
 	logs:SetScript("OnClick", function() NS.toggleLog() end)
 
 	-- the share: a verdict in big letters, the numbers, and a gauge whose middle mark is the fair share
@@ -3301,7 +3303,7 @@ local function build()
 	end
 
 	f.lines = {}
-	for i, label in ipairs({ "Today", "Shift", "Place", "Price", "Traffic", "Rides here", "Asked you", "Bounties", "WUBER HOUR", "Elsewhere" }) do
+	for i, label in ipairs({ L["Today"], L["Shift"], L["Place"], L["Price"], L["Traffic"], L["Rides here"], L["Asked you"], L["Bounties"], L["WUBER HOUR"], L["Elsewhere"] }) do
 		local y = -(PAD + 4 + BANNER + LIGHTS + LINE * i)
 		local l = text(p, "LEFT")
 		l:SetPoint("TOPLEFT", PAD, y)
@@ -3381,9 +3383,9 @@ local function draw()
 	put(w.big, title, colour)
 	w.bg:SetColorTexture(colour[1] * 0.25, colour[2] * 0.25, colour[3] * 0.25, 1)
 	if #s.list > 1 then
-		put(w.small, ("You: %d of %d rides (%s) - fair: %s"):format(s.mine, s.total, percent(s.share or 0), percent(s.fair or 0)), WHITE)
+		put(w.small, (L["You: %d of %d rides (%s) - fair: %s"]):format(s.mine, s.total, percent(s.share or 0), percent(s.fair or 0)), WHITE)
 	else
-		put(w.small, s.mine == 1 and "You: 1 ride" or "You: " .. s.mine .. " rides", GREY)
+		put(w.small, s.mine == 1 and L["You: 1 ride"] or L["You: "] .. s.mine .. L[" rides"], GREY)
 	end
 	local part = (sure and s.fair > 0) and math.min(1, s.share / s.fair / 2) or 0
 	w.fill:SetWidth(math.max(1, w.width * part))
@@ -3395,37 +3397,37 @@ local function draw()
 		box.bg:SetColorTexture(l.colour[1] * 0.25, l.colour[2] * 0.25, l.colour[3] * 0.25, 1)
 	end
 	put(f.today.value, rate(earn.todayRate), GOLD)
-	f.shift.label:SetText(m.status == "OFF" and "Last shift" or "Shift")
+	f.shift.label:SetText(m.status == "OFF" and L["Last shift"] or L["Shift"])
 	put(f.shift.value, rate(earn.shiftRate), GOLD)
-	put(f.place.value, (m.place and tostring(W.PlaceLabel(m.place)) or "Unknown") .. (m.listed and "" or " (not listed)"), m.listed and WHITE or GREY)
+	put(f.place.value, (m.place and tostring(W.PlaceLabel(m.place)) or L["Unknown"]) .. (m.listed and "" or L[" (not listed)"]), m.listed and WHITE or GREY)
 	put(f.price.value, m.price and coins(m.price) or "-", m.listed and WHITE or GREY)
 	local e = m.traffic
 	if e then
-		put(f.traffic.value, ("%d open, %d busy, %d waiting"):format(e.open, e.busy, e.waiting), NS.partial() and AMBER or WHITE)
+		put(f.traffic.value, (L["%d open, %d busy, %d waiting"]):format(e.open, e.busy, e.waiting), NS.partial() and AMBER or WHITE)
 	else
-		put(f.traffic.value, "nobody heard here", GREY)
+		put(f.traffic.value, L["nobody heard here"], GREY)
 	end
 	local here = m.places.here
 	if here and m.places.secs >= 300 then
-		put(f.volume.value, NS.atLeast(here.rides) .. "/hour, all drivers", WHITE)
+		put(f.volume.value, NS.atLeast(here.rides) .. L["/hour, all drivers"], WHITE)
 	else
-		put(f.volume.value, "measuring", GREY)
+		put(f.volume.value, L["measuring"], GREY)
 	end
-	put(f.demand.value, m.asks .. " in the last hour", m.asks > 0 and WHITE or GREY)
-	put(f.bounty.value, m.riders > 0 and (m.riders .. (m.bLow and (" at " .. range(m.bLow, m.bHigh)) or "")) or "none", m.riders > 0 and WHITE or GREY)
+	put(f.demand.value, m.asks .. L[" in the last hour"], m.asks > 0 and WHITE or GREY)
+	put(f.bounty.value, m.riders > 0 and (m.riders .. (m.bLow and (L[" at "] .. range(m.bLow, m.bHigh)) or "")) or L["none"], m.riders > 0 and WHITE or GREY)
 	put(f.hour.value, hourText())
 
 	local p = m.places
 	if p.better then
 		put(f.other.value, tostring(W.PlaceLabel(p.better.place)) .. " ~" .. gold(p.better.each) .. "/h", GREEN)
 	elseif p.wanted then
-		put(f.other.value, "Wanted: " .. tostring(W.PlaceLabel(p.wanted.place)) .. ", " .. coins(p.wanted.low or 0), AMBER)
+		put(f.other.value, L["Wanted: "] .. tostring(W.PlaceLabel(p.wanted.place)) .. ", " .. coins(p.wanted.low or 0), AMBER)
 	elseif p.secs < PLACE_SECS then
-		put(f.other.value, "measuring, " .. duration(p.secs) .. " of 15m", GREY)
+		put(f.other.value, L["measuring, "] .. duration(p.secs) .. L[" of 15m"], GREY)
 	elseif not p.here or p.here.seen < PLACE_RIDES then
-		put(f.other.value, "too few rides here to compare", GREY)
+		put(f.other.value, L["too few rides here to compare"], GREY)
 	else
-		put(f.other.value, "nowhere clearly better", GREY)
+		put(f.other.value, L["nowhere clearly better"], GREY)
 	end
 
 	local label, act = bestLabel(m)
@@ -3543,9 +3545,9 @@ NS.say, NS.coins, NS.percent, NS.verdict, NS.text, NS.put, NS.call = say, coins,
 NS.colours = { g = GREEN, a = AMBER, r = RED, x = GREY, w = WHITE }
 
 local MODES = {
-	auto = "The HUD now shows while you're driving and hides when you close.",
-	on = "The HUD now stays up on this character. /wuhud auto hides it when you're not driving.",
-	off = "The HUD is now off on this character. /wuhud auto brings it back while you're driving.",
+	auto = L["The HUD now shows while you're driving and hides when you close."],
+	on = L["The HUD now stays up on this character. /wuhud auto hides it when you're not driving."],
+	off = L["The HUD is now off on this character. /wuhud auto brings it back while you're driving."],
 }
 
 ---------------------------------------------------------------------------
@@ -3762,10 +3764,10 @@ local CONT_MAPS = { [0] = 1415, [1] = 1414 } -- the continents' uiMapIDs (Easter
 local MEDIA = "Interface\\AddOns\\WuberHud\\Media\\"
 local GREENC, AMBERC, REDC, GREYC = { .35, .9, .45 }, { .95, .7, .25 }, { .92, .33, .33 }, { .55, .55, .6 }
 local STYLE = {
-	fire = { "On fire", GREENC, 1.9, 115 }, good = { "Good flow", GREENC, 1.2, 85 }, busy = { "Busy", AMBERC, .9, 80 },
-	settle = { "Your price is settling", AMBERC, .6, 60 }, threat = { "A cut is on its way", AMBERC, .7, 70 },
-	slow = { "Slow", AMBERC, .5, 55 }, cut = { "Undercut", REDC, .35, 45 }, quiet = { "Quiet everywhere", GREYC, .3, 40 },
-	paused = { "Paused", GREYC, .2, 35 }, hidden = { "Not visible", REDC, .2, 35 }, off = { "Closed", GREYC, 0, 0 },
+	fire = { L["On fire"], GREENC, 1.9, 115 }, good = { L["Good flow"], GREENC, 1.2, 85 }, busy = { L["Busy"], AMBERC, .9, 80 },
+	settle = { L["Your price is settling"], AMBERC, .6, 60 }, threat = { L["A cut is on its way"], AMBERC, .7, 70 },
+	slow = { L["Slow"], AMBERC, .5, 55 }, cut = { L["Undercut"], REDC, .35, 45 }, quiet = { L["Quiet everywhere"], GREYC, .3, 40 },
+	paused = { L["Paused"], GREYC, .2, 35 }, hidden = { L["Not visible"], REDC, .2, 35 }, off = { L["Closed"], GREYC, 0, 0 },
 }
 local panel, state, why, sub = nil, "off", "", ""
 local mine, others = {}, {}       -- GetTime() of my rides; { at, n, key } of the others'
@@ -3854,31 +3856,31 @@ local function judge(m)
 	local b = m.beacon
 	local name = function(d) return W.ShowName(d.name or "?", "driver") end
 	if streakAt and t - streakAt > 300 then streak, mult = 0, 1 end
-	sub = ("Your rides, 15 min: %d of %d here  \194\183  fair %d%%"):format(#mine, all, math.floor(fair * 100 + .5))
-	if m.status == "OFF" then state, why = "off", "You're not open, so no rider can book you."
-	elseif not m.listed then state, why = "hidden", "Wuber isn't listing you to riders right now. Try the menu's Diagnose."
-	elseif m.status == "PAUSED" then state, why = "paused", "Paused: riders see you at the end of their list."
+	sub = (L["Your rides, 15 min: %d of %d here  \194\183  fair %d%%"]):format(#mine, all, math.floor(fair * 100 + .5))
+	if m.status == "OFF" then state, why = "off", L["You're not open, so no rider can book you."]
+	elseif not m.listed then state, why = "hidden", L["Wuber isn't listing you to riders right now. Try the menu's Diagnose."]
+	elseif m.status == "PAUSED" then state, why = "paused", L["Paused: riders see you at the end of their list."]
 	elseif b and not amFree(b) then
 		local q = (b.queue or 0) + (b.ahead or 0)
-		state, why = "busy", (q > 0 and (q .. (q == 1 and " rider" or " riders") .. " in your queue. ") or "")
-			.. "While you're busy, Wuber offers new riders to available drivers. That's the wave: you're first in line again once it clears."
+		state, why = "busy", (q > 0 and (q .. (q == 1 and L[" rider"] or L[" riders"]) .. L[" in your queue. "]) or "")
+			.. L["While you're busy, Wuber offers new riders to available drivers. That's the wave: you're first in line again once it clears."]
 	elseif m.price and m.top and m.price > m.top then
 		local who
 		for _, d in ipairs(m.rivals or {}) do if d.hurts and (not who or d.price < who.price) then who = d end end
-		state, why = "cut", (who and (name(who) .. " at " .. coins(who.price) .. " puts you out of the share. ") or "Your price is out of the share. ")
-			.. (m.best and ("Safe price: " .. coins(m.best) .. ".") or "")
+		state, why = "cut", (who and (name(who) .. L[" at "] .. coins(who.price) .. L[" puts you out of the share. "]) or L["Your price is out of the share. "])
+			.. (m.best and (L["Safe price: "] .. coins(m.best) .. ".") or "")
 	elseif myDrop then
-		state, why = "settle", ("You lowered from %s. Riders see the new price now, but Wuber ranks you at the old one for another %s."):format(coins(myDrop.from), mmss(SETTLE - (t - myDrop.at)))
+		state, why = "settle", (L["You lowered from %s. Riders see the new price now, but Wuber ranks you at the old one for another %s."]):format(coins(myDrop.from), mmss(SETTLE - (t - myDrop.at)))
 	elseif threat then
-		state, why = "threat", ("%s dropped to %s: it counts against you in %s. Safe price: %s."):format(name(threat.d), coins(threat.d.price),
+		state, why = "threat", (L["%s dropped to %s: it counts against you in %s. Safe price: %s."]):format(name(threat.d), coins(threat.d.price),
 			mmss(SETTLE - (t - threat.at)), m.best and coins(m.best) or "?")
-	elseif all == 0 then state, why = "quiet", "No rides at this spot in 15 minutes. It's the whole spot, not you."
-	elseif ratio >= 1.3 and #mine >= 2 then state, why = "fire", "More than your fair share of the rides here. Visible, ready and well priced."
-	elseif ratio >= .7 then state, why = "good", "About your fair share of the rides here."
+	elseif all == 0 then state, why = "quiet", L["No rides at this spot in 15 minutes. It's the whole spot, not you."]
+	elseif ratio >= 1.3 and #mine >= 2 then state, why = "fire", L["More than your fair share of the rides here. Visible, ready and well priced."]
+	elseif ratio >= .7 then state, why = "good", L["About your fair share of the rides here."]
 	else
 		local d = top and NS.drivers()[top]
-		state, why = "slow", (top and (W.ShowName(d and d.name or top, "driver") .. " got " .. topN .. " of the last " .. all .. " rides here. ") or "")
-			.. "Check the price button and the list for who is cheaper."
+		state, why = "slow", (top and (W.ShowName(d and d.name or top, "driver") .. L[" got "] .. topN .. L[" of the last "] .. all .. L[" rides here. "]) or "")
+			.. L["Check the price button and the list for who is cheaper."]
 	end
 end
 
@@ -4040,7 +4042,7 @@ local function build()
 	f.gold = K.label(card, "", "GameFontNormalHuge")
 	f.gold:SetPoint("TOPRIGHT", -6, -26)
 	f.gold:SetJustifyH("RIGHT")
-	f.goldLbl = K.label(card, "gold this shift", "GameFontDisableSmall")
+	f.goldLbl = K.label(card, L["gold this shift"], "GameFontDisableSmall")
 	f.goldLbl:SetPoint("TOPRIGHT", f.gold, "BOTTOMRIGHT", 0, -2)
 	f.sub = K.label(card, "", "GameFontDisableSmall")
 	f.sub:SetPoint("BOTTOMLEFT", 6, 4)
@@ -4165,7 +4167,7 @@ local function radarDraw(m)
 	panel.title:SetTextColor(st[2][1], st[2][2], st[2][3])
 	panel.why:SetText(why)
 	panel.sub:SetText(sub)
-	panel.streak:SetText(streak > 0 and ("x" .. mult .. "  " .. streak .. " in a row") or "")
+	panel.streak:SetText(streak > 0 and ("x" .. mult .. "  " .. streak .. L[" in a row"]) or "")
 	panel.streak:SetTextColor(st[2][1], st[2][2], st[2][3])
 	local copper = earn and earn.shift and tonumber(earn.shift.copper)
 	panel.goldTo = copper
@@ -4271,7 +4273,7 @@ local function radarDraw(m)
 			local name = (row.wanted or (not row.few and pc == cont and named < 3))
 			if name then
 				if not row.wanted then named = named + 1 end
-				pin.label:SetText(row.wanted and ("Wanted: " .. tostring(W.PlaceLabel(row.place)))
+				pin.label:SetText(row.wanted and (L["Wanted: "] .. tostring(W.PlaceLabel(row.place)))
 					or (tostring(W.PlaceLabel(row.place)) .. " · " .. math.floor((row.eachRides or 0) + .5) .. "/driver"))
 				pin.label:SetTextColor(col[1], col[2], col[3])
 				pin.label:ClearAllPoints()
@@ -4283,7 +4285,7 @@ local function radarDraw(m)
 	-- mine, beside my pin, to compare
 	if not panel.hereLabel then panel.hereLabel = K.label(panel.layer, "", "GameFontHighlightSmall") end
 	if panel.meX and mineEach then
-		panel.hereLabel:SetText("you · " .. math.floor(mineEach + .5) .. "/driver")
+		panel.hereLabel:SetText(L["you · "] .. math.floor(mineEach + .5) .. L["/driver"])
 		panel.hereLabel:SetTextColor(1, 1, 1)
 		panel.hereLabel:ClearAllPoints()
 		panel.hereLabel:SetPoint("TOP", panel.layer, "TOPLEFT", panel.meX, panel.meY - 6)
@@ -4301,19 +4303,19 @@ function NS.placeTip(owner, row, mineEach)
 	tip:AddLine(tostring(W.PlaceLabel(row.place)), 1, 1, 1)
 	if row.wanted then
 		local w = row.wanted
-		tip:AddLine(("%d %s offering %s, and no driver anywhere in that zone."):format(w.riders or 1, (w.riders or 1) == 1 and "rider is" or "riders are", coins(w.low or 0)), AMBERC[1], AMBERC[2], AMBERC[3], true)
+		tip:AddLine((L["%d %s offering %s, and no driver anywhere in that zone."]):format(w.riders or 1, (w.riders or 1) == 1 and L["rider is"] or L["riders are"], coins(w.low or 0)), AMBERC[1], AMBERC[2], AMBERC[3], true)
 	else
 		local function pair(a, b) tip:AddDoubleLine(a, b, .7, .7, .7, 1, 1, 1) end
-		pair("Rides an hour (all drivers)", math.floor((row.rides or 0) + .5))
-		pair("Drivers there, on average", ("%.1f"):format(row.drivers or 0))
+		pair(L["Rides an hour (all drivers)"], math.floor((row.rides or 0) + .5))
+		pair(L["Drivers there, on average"], ("%.1f"):format(row.drivers or 0))
 		if row.few then
-			tip:AddLine("Too few drivers heard there to say how it would go for one more.", .7, .7, .7, true)
+			tip:AddLine(L["Too few drivers heard there to say how it would go for one more."], .7, .7, .7, true)
 		else
-			pair("Rides an hour for one more driver", math.floor((row.eachRides or 0) + .5))
-			if mineEach then pair("For one driver at your spot", math.floor(mineEach + .5)) end
+			pair(L["Rides an hour for one more driver"], math.floor((row.eachRides or 0) + .5))
+			if mineEach then pair(L["For one driver at your spot"], math.floor(mineEach + .5)) end
 		end
 	end
-	tip:AddLine("Price left out: riders against drivers only. The HUD hears places far off less well, so they can look quieter than they are.", .6, .6, .65, true)
+	tip:AddLine(L["Price left out: riders against drivers only. The HUD hears places far off less well, so they can look quieter than they are."], .6, .6, .65, true)
 	tip:Show()
 end
 
@@ -4497,7 +4499,7 @@ local function replyVia(c)
 	if v == "P" and not (type(IsInGroup) == "function" and IsInGroup()) then v = nil end
 	return v
 end
-local VIA_WORDS = { P = "Party", R = "Raid" }
+local VIA_WORDS = { P = L["Party"], R = L["Raid"] }
 local function send(text)
 	if not sel or type(text) ~= "string" or not text:find("%S") then return end
 	local c = cdb()[sel]
@@ -4550,7 +4552,7 @@ end
 draw = function()
 	if tabBtn then
 		local n, marked = unread()
-		tabBtn.label:SetText(n > 0 and ("Chat " .. n) or "Chat")
+		tabBtn.label:SetText(n > 0 and (L["Chat "] .. n) or L["Chat"])
 		tabBtn.label:SetTextColor(rgbOf(n > 0 and (marked and "a" or "r") or "w"))
 		tabBtn:SetShown(hud and hud:IsShown() and not (NS.tabletOn and NS.tabletOn()))
 		if mainBtn then mainBtn:SetShown(tabBtn:IsShown()) end
@@ -4569,8 +4571,8 @@ draw = function()
 			r.name:SetText(W.Short(c.name) .. (un and (" (" .. c.unread .. ")") or ""))
 			r.name:SetTextColor(rgbOf(e.key == sel and "g" or "w"))
 			local x = last and last.x or ""
-			if last and last.d ~= "in" then x = (last.d == "auto" and "auto: " or last.d == "sys" and "" or "you: ") .. x end
-			if last and last.ch then x = (last.ch == "R" and "|cffff8000Raid|r " or "|cffaaaaffParty|r ") .. x end
+			if last and last.d ~= "in" then x = (last.d == "auto" and L["auto: "] or last.d == "sys" and "" or L["you: "]) .. x end
+			if last and last.ch then x = (last.ch == "R" and L["|cffff8000Raid|r "] or L["|cffaaaaffParty|r "]) .. x end
 			r.snip:SetText(x)
 			r.snip:SetTextColor(rgbOf((last and (last.k == "thanks" or last.k == "auto")) and "x" or c.friend and un and "a" or "x"))
 			r.when:SetText(last and ago(last.t) or "")
@@ -4578,24 +4580,24 @@ draw = function()
 		end
 	end
 	local more = #list - ROWS_C
-	chatPanel.more:SetText(more > 0 and ("+" .. more .. " more (oldest)") or "")
+	chatPanel.more:SetText(more > 0 and ("+" .. more .. L[" more (oldest)"]) or "")
 	local m = chatPanel.msgs
 	m:Clear()
 	local c = sel and cdb()[sel]
-	chatPanel.who:SetText(c and ("To " .. W.Short(c.name)) or "No whispers yet")
+	chatPanel.who:SetText(c and (L["To "] .. W.Short(c.name)) or L["No whispers yet"])
 	if c then
 		for _, l in ipairs(c.lines) do
-			local stamp = "|cff808080" .. date("%H:%M", l.t) .. "|r " .. (l.ch == "R" and "|cffff8000[Raid]|r " or l.ch == "P" and "|cffaaaaff[Party]|r " or "")
+			local stamp = "|cff808080" .. date("%H:%M", l.t) .. "|r " .. (l.ch == "R" and L["|cffff8000[Raid]|r "] or l.ch == "P" and L["|cffaaaaff[Party]|r "] or "")
 			if l.d == "in" and l.k == "auto" then
-				m:AddMessage(stamp .. "their Wuber: " .. l.x, 0.5, 0.5, 0.55)
+				m:AddMessage(stamp .. L["their Wuber: "] .. l.x, 0.5, 0.5, 0.55)
 			elseif l.d == "in" then
 				local k = l.k == "thanks" and "x" or l.k == "friend" and "a" or "w"
 				local r, g, b = rgbOf(k)
 				m:AddMessage(stamp .. l.x, r, g, b)
 			elseif l.d == "out" then
-				m:AddMessage(stamp .. "|cff8fc8ffYou:|r " .. l.x, 0.75, 0.85, 1)
+				m:AddMessage(stamp .. L["|cff8fc8ffYou:|r "] .. l.x, 0.75, 0.85, 1)
 			elseif l.d == "auto" then
-				m:AddMessage(stamp .. "auto: " .. l.x, 0.5, 0.5, 0.55)
+				m:AddMessage(stamp .. L["auto: "] .. l.x, 0.5, 0.5, 0.55)
 			else
 				local r, g, b = rgbOf("r")
 				m:AddMessage(stamp .. l.x, r, g, b)
@@ -4606,7 +4608,7 @@ draw = function()
 	chatPanel.via:SetShown(c ~= nil)
 	if c then
 		local v = replyVia(c)
-		chatPanel.via.label:SetText(VIA_WORDS[v] or "Whisper")
+		chatPanel.via.label:SetText(VIA_WORDS[v] or L["Whisper"])
 		if v == "R" then chatPanel.via.label:SetTextColor(1, 0.5, 0) elseif v == "P" then chatPanel.via.label:SetTextColor(0.67, 0.67, 1) else chatPanel.via.label:SetTextColor(1, 0.5, 1) end
 	end
 end
@@ -4665,16 +4667,16 @@ local function build()
 	back(f)
 	local head = txt(f, "LEFT", "sub")
 	head:SetPoint("TOPLEFT", 10, -10)
-	head:SetText("Chats")
+	head:SetText(L["Chats"])
 	local close = btn(f, 22, 18, "x", function() NS.toggleChat(false) end)
 	close:SetPoint("TOPRIGHT", -8, -8)
 	f.close = close
-	local clear = btn(f, 84, 18, "Clear read", tidy)
+	local clear = btn(f, 84, 18, L["Clear read"], tidy)
 	clear:SetPoint("TOPRIGHT", close, "TOPLEFT", -4, 0)
 	clear:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:SetText("Clear read")
-		GameTooltip:AddLine("Removes chats with nothing unread that ended in a thank-you or went quiet 2 minutes ago. Right-click a name to remove that one.", 1, 1, 1, true)
+		GameTooltip:SetText(L["Clear read"])
+		GameTooltip:AddLine(L["Removes chats with nothing unread that ended in a thank-you or went quiet 2 minutes ago. Right-click a name to remove that one."], 1, 1, 1, true)
 		GameTooltip:Show()
 	end)
 	clear:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -4742,7 +4744,7 @@ local function build()
 	box:SetPoint("BOTTOMLEFT", 70, 8)
 	box:SetPoint("BOTTOMRIGHT", -10, 8)
 	box:SetHeight(22)
-	f.via = btn(f, 56, 22, "Whisper", function()
+	f.via = btn(f, 56, 22, L["Whisper"], function()
 		local c = sel and cdb()[sel]
 		if not c then return end
 		local now = replyVia(c)
@@ -4753,8 +4755,8 @@ local function build()
 	f.via:SetPoint("BOTTOMLEFT", 10, 8)
 	f.via:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:SetText("Reply in")
-		GameTooltip:AddLine("Where your reply goes: a whisper, or party or raid chat. It starts as wherever they last spoke to you. Click to switch.", 1, 1, 1, true)
+		GameTooltip:SetText(L["Reply in"])
+		GameTooltip:AddLine(L["Where your reply goes: a whisper, or party or raid chat. It starts as wherever they last spoke to you. Click to switch."], 1, 1, 1, true)
 		GameTooltip:Show()
 	end)
 	f.via:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -4767,7 +4769,7 @@ local function build()
 	bbg:SetColorTexture(0, 0, 0, 0.5)
 	local hint = txt(box, "LEFT")
 	hint:SetPoint("LEFT", 6, 0)
-	hint:SetText("Type a reply, Enter sends")
+	hint:SetText(L["Type a reply, Enter sends"])
 	hint:SetTextColor(0.5, 0.5, 0.55)
 	box:SetScript("OnTextChanged", function(self) hint:SetShown(self:GetText() == "" and not self:HasFocus()) end)
 	box:SetScript("OnEditFocusGained", function() hint:Hide() end)
@@ -4780,22 +4782,22 @@ local function build()
 	end)
 	f:Hide()
 
-	tabBtn = btn(hud, 58, 18, "Chat", function() NS.toggleChat() end)
-	mainBtn = btn(hud, 86, 18, "Main window", function() if NS.setTablet then NS.setTablet(true) end end)
+	tabBtn = btn(hud, 58, 18, L["Chat"], function() NS.toggleChat() end)
+	mainBtn = btn(hud, 86, 18, L["Main window"], function() if NS.setTablet then NS.setTablet(true) end end)
 	mainBtn:SetFrameLevel((hud:GetFrameLevel() or 1) + 10)
 	mainBtn:SetPoint("RIGHT", tabBtn, "LEFT", -4, 0)
 	mainBtn:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:SetText("Main window")
-		GameTooltip:AddLine("The tablet: the HUD with the map, log and chats in one screen. Compact in its dock comes back to this.", 1, 1, 1, true)
+		GameTooltip:SetText(L["Main window"])
+		GameTooltip:AddLine(L["The tablet: the HUD with the map, log and chats in one screen. Compact in its dock comes back to this."], 1, 1, 1, true)
 		GameTooltip:Show()
 	end)
 	mainBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	tabBtn:SetFrameLevel((hud:GetFrameLevel() or 1) + 10)
 	tabBtn:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:SetText("Chats")
-		GameTooltip:AddLine("Your whispers by player, with a reply box. Red: unread. Amber: mentions someone else (a friend, +1).", 1, 1, 1, true)
+		GameTooltip:SetText(L["Chats"])
+		GameTooltip:AddLine(L["Your whispers by player, with a reply box. Red: unread. Amber: mentions someone else (a friend, +1)."], 1, 1, 1, true)
 		GameTooltip:Show()
 	end)
 	tabBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -4839,13 +4841,13 @@ local function buildWarn()
 	f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 	f.title:SetPoint("TOP", 0, -8)
 	f.title:SetTextColor(1, 0.35, 0.3)
-	f.title:SetText("CHECK THE GOLD BEFORE YOU ACCEPT")
+	f.title:SetText(L["CHECK THE GOLD BEFORE YOU ACCEPT"])
 	f.body = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	f.body:SetPoint("TOP", 0, -30)
 	f.body:SetWidth(310)
 	f.body:SetJustifyH("CENTER")
 	f.body:SetWordWrap(true)
-	local ask = btn(f, 150, 20, "Ask them in a whisper", function()
+	local ask = btn(f, 150, 20, L["Ask them in a whisper"], function()
 		if not alert then return end
 		handTill = GetTime() + 2
 		local fn = (type(C_ChatInfo) == "table" and C_ChatInfo.SendChatMessage) or SendChatMessage
@@ -4854,7 +4856,7 @@ local function buildWarn()
 		if type(fn) == "function" then pcall(fn, line, "WHISPER", nil, alert.name) end
 	end)
 	ask:SetPoint("BOTTOMLEFT", 10, 8)
-	local fine = btn(f, 150, 20, "It's a tip, all good", function()
+	local fine = btn(f, 150, 20, L["It's a tip, all good"], function()
 		if alert then okFor = alert.money end
 		f:Hide()
 	end)
@@ -4883,22 +4885,22 @@ local function check()
 	local typo = due > 0 and (money == due * 100 or money == owed * 100 or money == due * 10000)
 	alert = { name = name, money = money, owed = owed, tip = tip, due = due, typo = typo }
 	if not warn then buildWarn() end
-	warn.body:SetText(("%s offers |cffffd100%s|r.\nTheir fare is %s%s.\n%s"):format(W.Short(name), W.Money(money), W.Money(due),
-		tip > 0 and (" plus a " .. W.Money(tip) .. " BALLER tip") or ", and they didn't press BALLER",
-		typo and "That's 100 times it: gold typed for silver?" or "Far more than they owe: a tip, or a typo?"))
+	warn.body:SetText((L["%s offers |cffffd100%s|r.\nTheir fare is %s%s.\n%s"]):format(W.Short(name), W.Money(money), W.Money(due),
+		tip > 0 and (L[" plus a "] .. W.Money(tip) .. L[" BALLER tip"]) or L[", and they didn't press BALLER"],
+		typo and L["That's 100 times it: gold typed for silver?"] or L["Far more than they owe: a tip, or a typo?"]))
 	place()
 	warn:Show()
 	if fresh then
 		if type(PlaySound) == "function" then pcall(PlaySound, (type(SOUNDKIT) == "table" and SOUNDKIT.RAID_WARNING) or 8959, "Master") end
-		if NS.logWrite then NS.logWrite("mine", "r", ("Check the trade: %s offers %s for a %s fare"):format(W.ShowName(name, "rider"), W.Money(money), W.Money(owed))) end
-		add(name, "sys", ("Trade check: offered %s, owes %s"):format(W.Money(money), W.Money(owed)))
+		if NS.logWrite then NS.logWrite("mine", "r", (L["Check the trade: %s offers %s for a %s fare"]):format(W.ShowName(name, "rider"), W.Money(money), W.Money(owed))) end
+		add(name, "sys", (L["Trade check: offered %s, owes %s"]):format(W.Money(money), W.Money(owed)))
 		if NS.notify then NS.notify("alert") end
 	end
 end
 -- For the Companion's card on the other screen: the warning in a few words, or nil.
 function NS.tradeAlert()
 	if not alert then return nil end
-	return ("Check the trade: %s from %s (owes %s)"):format(W.Money(alert.money), W.Short(alert.name), W.Money(alert.owed))
+	return (L["Check the trade: %s from %s (owes %s)"]):format(W.Money(alert.money), W.Short(alert.name), W.Money(alert.owed))
 end
 
 ---------------------------------------------------------------------------
@@ -4917,7 +4919,7 @@ ev:SetScript("OnEvent", function(_, e, a, b)
 			if not hud then return end
 			prune()
 			local ok, why = pcall(build)
-			if not ok then say("The Chats panel couldn't start: " .. tostring(why)) end
+			if not ok then say(L["The Chats panel couldn't start: "] .. tostring(why)) end
 		end)
 		if type(hooksecurefunc) == "function" and type(ChatEdit_SendText) == "function" then
 			hooksecurefunc("ChatEdit_SendText", function(box)
@@ -5203,9 +5205,9 @@ end)
 function NS.atLeast(n) n = math.floor((tonumber(n) or 0) + 0.5) return n > 0 and n .. "+" or "0" end
 function NS.trafficWords(s)
 	local heard, reported = s.heard or 0, s.reported or 0
-	local words = heard > 0 and heard .. " heard" or s.me and "only you" or reported > 0 and "0 heard" or "none lately"
-	if reported > 0 then words = (heard == 0 and "0 heard" or words) .. " · " .. reported .. " reported" end
-	return words .. ((s.busy or 0) > 0 and ", " .. s.busy .. " busy" or "")
+	local words = heard > 0 and heard .. L[" heard"] or s.me and L["only you"] or reported > 0 and L["0 heard"] or L["none lately"]
+	if reported > 0 then words = (heard == 0 and L["0 heard"] or words) .. " · " .. reported .. L[" reported"] end
+	return words .. ((s.busy or 0) > 0 and ", " .. s.busy .. L[" busy"] or "")
 end
 -- Rides landed there in 10 minutes if those reported did as well as those heard: for the tooltip only, never for a price. nil: too little to go by
 function NS.trafficGuess(s)
@@ -5219,10 +5221,10 @@ local function countsTip(owner)
 	tip:SetOwner(owner, "ANCHOR_TOP")
 	tip:ClearLines()
 	tip:AddLine(s.name, 1, 1, 1)
-	tip:AddLine("Heard: drivers your Wuber heard itself. Reported: drivers other players' lists mention. Wuber splits drivers across several hidden channels, so no one sees them all.", 0.8, 0.8, 0.8, true)
-	if NS.scouted then tip:AddLine("Drivers your scout heard itself count as heard.", 0.8, 0.8, 0.8, true) end
+	tip:AddLine(L["Heard: drivers your Wuber heard itself. Reported: drivers other players' lists mention. Wuber splits drivers across several hidden channels, so no one sees them all."], 0.8, 0.8, 0.8, true)
+	if NS.scouted then tip:AddLine(L["Drivers your scout heard itself count as heard."], 0.8, 0.8, 0.8, true) end
 	local guess = NS.trafficGuess(s)
-	tip:AddLine(NS.atLeast(s.z10) .. " landed in 10 minutes, from the drivers heard" .. (guess and (". With those reported, about " .. guess .. " (a guess).") or "."), 0.8, 0.8, 0.8, true)
+	tip:AddLine(NS.atLeast(s.z10) .. L[" landed in 10 minutes, from the drivers heard"] .. (guess and (L[". With those reported, about "] .. guess .. L[" (a guess)."]) or "."), 0.8, 0.8, 0.8, true)
 	tip:Show()
 end
 
@@ -5342,7 +5344,7 @@ local function build()
 	f:Hide()
 	head = text(f, "sub", "LEFT")
 	head:SetPoint("TOPLEFT", 12, -10)
-	head:SetText("Live traffic")
+	head:SetText(L["Live traffic"])
 	f.totals = text(f, "caption", "RIGHT")
 	f.totals:SetPoint("TOPRIGHT", -12, -12)
 	f.totals:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
@@ -5476,7 +5478,7 @@ local function build()
 		rows[i] = r
 	end
 	f.lastHead = text(f, "caption", "LEFT")
-	f.lastHead:SetText("LAST SUMMONS")
+	f.lastHead:SetText(L["LAST SUMMONS"])
 	f.lastHead:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
 	list = {}
 	for i = 1, RECENT do
@@ -5516,12 +5518,12 @@ local function build()
 	tip:SetPoint("BOTTOMRIGHT", -12, 4)
 	tip.label = text(tip, "caption", "LEFT")
 	tip.label:SetAllPoints()
-	tip.label:SetText("|cffffd24dTip:|r friendly nameplates are off. |cffb894ffClick to turn them on|r")
+	tip.label:SetText(L["|cffffd24dTip:|r friendly nameplates are off. |cffb894ffClick to turn them on|r"])
 	tip:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:AddLine("Friendly nameplates", 1, 1, 1)
-		GameTooltip:AddLine("With them on, the riders at the other places are played in 3D by real players around you (never your group). Click to turn them on; Shift+V turns them off and on.", 0.8, 0.8, 0.8, true)
-		GameTooltip:AddLine("Right-click to hide this tip for good.", 0.8, 0.8, 0.8, true)
+		GameTooltip:AddLine(L["Friendly nameplates"], 1, 1, 1)
+		GameTooltip:AddLine(L["With them on, the riders at the other places are played in 3D by real players around you (never your group). Click to turn them on; Shift+V turns them off and on."], 0.8, 0.8, 0.8, true)
+		GameTooltip:AddLine(L["Right-click to hide this tip for good."], 0.8, 0.8, 0.8, true)
 		GameTooltip:Show()
 	end)
 	tip:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -5531,18 +5533,18 @@ local function build()
 			self:Hide()
 			return
 		end
-		if InCombatLockdown and InCombatLockdown() then say("Nameplates can't be changed in combat: try again after.") return end
+		if InCombatLockdown and InCombatLockdown() then say(L["Nameplates can't be changed in combat: try again after."]) return end
 		for _, name in ipairs(PLATES) do if plate(name) ~= nil then plate(name, "1") end end
-		if not f.platesOn() then return say("Couldn't turn them on from here. Press Shift+V, or turn on friendly nameplates in the game's options.") end
+		if not f.platesOn() then return say(L["Couldn't turn them on from here. Press Shift+V, or turn on friendly nameplates in the game's options."]) end
 		self:Hide()
-		say("Friendly nameplates are on (Shift+V turns them off and on).")
+		say(L["Friendly nameplates are on (Shift+V turns them off and on)."])
 	end)
 	tip:Hide()
 	f.npTip = tip
 	f.empty = text(f, "caption", "CENTER")
 	f.empty:SetPoint("CENTER", 0, 40)
 	f.empty:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
-	f.empty:SetText("No summon drivers heard on your realm yet")
+	f.empty:SetText(L["No summon drivers heard on your realm yet"])
 
 	local wait, data = 0, {}
 	f:SetScript("OnUpdate", function(_, dt)
@@ -5564,8 +5566,8 @@ local function build()
 				if age < WINDOW then now5[e.place], total5 = (now5[e.place] or 0) + 1, total5 + 1
 				elseif age < 3600 then hour[e.place], totalRest = (hour[e.place] or 0) + 1, totalRest + 1 end
 			end
-			head:SetText("Live traffic" .. (NS.partial() and "  |cffffbf40partial|r" or NS.scouted and "  |cff5ce673with scout|r" or ""))
-			f.totals:SetText(("%d waiting · %d summoning · %s landed in 10 min"):format(waiting, busy, NS.atLeast(inTen)))
+			head:SetText(L["Live traffic"] .. (NS.partial() and L["  |cffffbf40partial|r"] or NS.scouted and L["  |cff5ce673with scout|r"] or ""))
+			f.totals:SetText((L["%d waiting · %d summoning · %s landed in 10 min"]):format(waiting, busy, NS.atLeast(inTen)))
 			if f.npTip then f.npTip:SetShown(not WuberHudDB.npTipOff and f.platesOn() == false) end
 			f.empty:SetShown(#data == 0)
 			for i, r in ipairs(rows) do
@@ -5596,13 +5598,13 @@ local function build()
 						if not h or want ~= h.heat then h = { heat = want, at = time() } held[s.name] = h end
 					end
 					local inferno = h.heat == "inferno"
-					if inferno and not burning[s.name] and NS.logLine then NS.logLine("drivers", "g", ("INFERNO at %s: %d%% of the realm's summons in 5 minutes (usually %d%%)"):format(s.name, math.floor(share + 0.5), math.floor(usual + 0.5))) end
+					if inferno and not burning[s.name] and NS.logLine then NS.logLine("drivers", "g", (L["INFERNO at %s: %d%% of the realm's summons in 5 minutes (usually %d%%)"]):format(s.name, math.floor(share + 0.5), math.floor(usual + 0.5))) end
 					burning[s.name] = inferno or nil
 					r.heat = h.heat
-					r.name:SetText(s.name .. (s.me and "  |cffb894ff(you)|r" or ""))
-					r.badgeText = inferno and ("INFERNO  +%d%%"):format(math.floor(gain + 0.5)) or nil
+					r.name:SetText(s.name .. (s.me and L["  |cffb894ff(you)|r"] or ""))
+					r.badgeText = inferno and (L["INFERNO  +%d%%"]):format(math.floor(gain + 0.5)) or nil
 					local price = s.low and (s.low == s.high and NS.coins(s.low) or (NS.coins(s.low) .. " – " .. NS.coins(s.high))) or ""
-					local paceText = not share and "  ·  warming up" or ("  ·  %d%% · usual %d%%"):format(math.floor(share + 0.5), math.floor(usual + 0.5))
+					local paceText = not share and L["  ·  warming up"] or (L["  ·  %d%% · usual %d%%"]):format(math.floor(share + 0.5), math.floor(usual + 0.5))
 					r.hit.s = s
 					r.info:SetText(("%s%s%s"):format(NS.trafficWords(s),
 						price ~= "" and ("  ·  " .. price) or "", paceText))
@@ -5615,7 +5617,7 @@ local function build()
 					for m, p in ipairs(r.men) do
 						p:SetShown(m <= shown)
 					end
-					r.more:SetText(s.waiting > MEN and ("+" .. (s.waiting - MEN)) or (s.waiting == 0 and "no one waiting" or ""))
+					r.more:SetText(s.waiting > MEN and ("+" .. (s.waiting - MEN)) or (s.waiting == 0 and L["no one waiting"] or ""))
 					r.more:SetTextColor((s.waiting == 0 and MUTED or GREEN)[1], (s.waiting == 0 and MUTED or GREEN)[2], (s.waiting == 0 and MUTED or GREEN)[3])
 					for b, p in ipairs(r.busy) do
 						p:SetShown(b <= (s.busy or 0))
@@ -5640,7 +5642,7 @@ local function build()
 				if e then
 					l.when:SetText(date("%H:%M", e.t))
 					l.when:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
-					l.place:SetText(e.place .. (e.mine and "  |cffb894ff(you)|r" or ""))
+					l.place:SetText(e.place .. (e.mine and L["  |cffb894ff(you)|r"] or ""))
 					l.price:SetText(e.price and NS.coins(e.price) or "")
 					l.price:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
 				end
@@ -5673,7 +5675,7 @@ local function build()
 						sp:SetVertexColor(life < 0.5 and 0.7 or 1, 1, life < 0.5 and 0.4 or 0.75, 1)
 						sp:SetAlpha((1 - life) * 0.95)
 					end
-					r.badge:SetText(r.badgeText or "INFERNO")
+					r.badge:SetText(r.badgeText or L["INFERNO"])
 					r.badge:SetTextColor(FEL[1], FEL[2], FEL[3])
 					r.badge:SetAlpha(0.7 + 0.3 * math.sin(t * 6))
 				else
@@ -5741,7 +5743,7 @@ local function build()
 				r.flyer:SetTexCoord(0, 1, 0, 1)
 				if z then
 					local k = (t - z.at) / ZAP_FOR
-					local L = tonumber(r.laneW) or 130 -- (2.40.0: from the left of the row to the pad, so they walk the whole way)
+					local laneLen = tonumber(r.laneW) or 130 -- (2.40.0: from the left of the row to the pad, so they walk the whole way)
 					local tint = z.mine and { 0.78, 0.62, 1 } or { 0.55, 0.95, 1 }
 					local act = z.act or "classic"
 					local col = CLASS[act] or GREEN
@@ -5833,37 +5835,37 @@ local function build()
 							-- Animations by the game's numbers: 0 stand, 1 death, 4 walk, 5 run, 6 lie dead, 7 rise, 13 walk backwards,
 							-- 37/38 jump, 73 rude, 75 kneel, 77 cry, 78 chicken, 79 beg, 82 flex, 84 point
 							local g = z.gag
-							local stop = ({ trip = -0.35, scared = -0.5, chicken = -0.35, showoff = -0.3, rude = -0.25, cry = -0.35, point = -0.35, bored = -0.3 })[g] * L
+							local stop = ({ trip = -0.35, scared = -0.5, chicken = -0.35, showoff = -0.3, rude = -0.25, cry = -0.35, point = -0.35, bored = -0.3 })[g] * laneLen
 							local yell = { 1, 0.9, 0.55 }
 							if k < 0.42 then
 								local w = k / 0.42
 								local ease = 1 - (1 - w) * (1 - w)
 								face(RIGHT)
-								place3(-L + (L + stop) * ease, 0, 1, math.min(1, w * 5))
+								place3(-laneLen + (laneLen + stop) * ease, 0, 1, math.min(1, w * 5))
 								anim(g == "showoff" and 5 or 4)
-								if g == "trip" and w > 0.8 then anim(1) quip("Oof!", yell) end -- (catches a foot right at the end)
+								if g == "trip" and w > 0.8 then anim(1) quip(L["Oof!"], yell) end -- (catches a foot right at the end)
 							elseif k < 0.82 then
 								local b = (k - 0.42) / 0.4
 								local x = stop
 								if g == "trip" then -- flat on their face, a moment, then back up, dusting off
-									if b < 0.45 then anim(6) quip("Ow...", yell) elseif b < 0.7 then anim(7) else face(FRONT) anim(0) quip("I meant that.", yell) end
+									if b < 0.45 then anim(6) quip(L["Ow..."], yell) elseif b < 0.7 then anim(7) else face(FRONT) anim(0) quip(L["I meant that."], yell) end
 								elseif g == "scared" then -- backs off, then begs
-									if b < 0.5 then face(RIGHT) anim(13) x = stop - L * 0.2 * (b / 0.5) quip("Is it safe?", yell)
-									else face(FRONT) anim(79) x = stop - L * 0.2 quip("Please, no!", yell) end
+									if b < 0.5 then face(RIGHT) anim(13) x = stop - laneLen * 0.2 * (b / 0.5) quip(L["Is it safe?"], yell)
+									else face(FRONT) anim(79) x = stop - laneLen * 0.2 quip(L["Please, no!"], yell) end
 								elseif g == "chicken" then -- bawk, then legs it
-									if b < 0.45 then face(FRONT) anim(78) quip("Bawk bawk!", yell)
-									else face(LEFT) anim(5) x = stop - L * 0.4 * ((b - 0.45) / 0.55) quip("Nope nope nope", yell) end
+									if b < 0.45 then face(FRONT) anim(78) quip(L["Bawk bawk!"], yell)
+									else face(LEFT) anim(5) x = stop - laneLen * 0.4 * ((b - 0.45) / 0.55) quip(L["Nope nope nope"], yell) end
 								elseif g == "showoff" then -- flexes, then takes a run-up and dives in
-									if b < 0.55 then face(FRONT) anim(82) quip("Watch this!", yell)
+									if b < 0.55 then face(FRONT) anim(82) quip(L["Watch this!"], yell)
 									else face(RIGHT) anim(38) local j = (b - 0.55) / 0.45 x = stop * (1 - j) place3(x, math.sin(j * math.pi) * 18) end
 								elseif g == "rude" then -- a rude gesture at the portal
-									face(RIGHT) anim(73) quip("Pfft. Portals.", yell)
+									face(RIGHT) anim(73) quip(L["Pfft. Portals."], yell)
 								elseif g == "cry" then -- kneels and cries
-									if b < 0.35 then face(FRONT) anim(75) quip("I don't wanna go!", yell) else face(FRONT) anim(77) quip("*sob*", yell) end
+									if b < 0.35 then face(FRONT) anim(75) quip(L["I don't wanna go!"], yell) else face(FRONT) anim(77) quip("*sob*", yell) end
 								elseif g == "point" then -- points and laughs at the portal, which takes offence
-									face(RIGHT) anim(84) quip("Ha! Who'd fall for-", yell)
+									face(RIGHT) anim(84) quip(L["Ha! Who'd fall for-"], yell)
 								elseif g == "bored" then -- waits, and waits
-									face(FRONT) anim(0) quip(b < 0.5 and "Any time now..." or "*yawn*", yell)
+									face(FRONT) anim(0) quip(b < 0.5 and L["Any time now..."] or "*yawn*", yell)
 								end
 								if not (g == "showoff" and b >= 0.55) then place3(x, 0) end
 								r.beam:SetAlpha(b * 0.4)
@@ -5878,52 +5880,52 @@ local function build()
 								place3(from * (1 - z2) + math.cos(ang) * rad, 4 + math.sin(ang) * rad * 0.35, math.max(0.05, 1 - z2 * 0.95), math.max(0, 1 - z2 * z2))
 								face(z2 * 25)
 								anim(g == "trip" and 1 or 14) -- (stunned)
-								if z2 < 0.5 then quip(({ trip = "Not agaaain-", scared = "Aaaah!", chicken = "BAWK!", showoff = "Wheee!", rude = "Hey!", cry = "Waaah!", point = "Oh no-", bored = "Finally!" })[g], yell) end
+								if z2 < 0.5 then quip(({ trip = L["Not agaaain-"], scared = L["Aaaah!"], chicken = "BAWK!", showoff = L["Wheee!"], rude = L["Hey!"], cry = L["Waaah!"], point = L["Oh no-"], bored = L["Finally!"] })[g], yell) end
 								r.beam:SetAlpha(math.max(0, 0.6 * (1 - z2)))
 								r.beam:SetVertexColor(tint[1], tint[2], tint[3], 1)
 							end
-							if act == "real" and z.who and k < 0.82 and r.gag:GetAlpha() == 0 then quip(z.who .. (z.tip and "  tipped!" or ""), { 1, 0.82, 0.3 }) end
+							if act == "real" and z.who and k < 0.82 and r.gag:GetAlpha() == 0 then quip(z.who .. (z.tip and L["  tipped!"] or ""), { 1, 0.82, 0.3 }) end
 						elseif k < WALK then
 							local w = k / WALK
 							local ease = 1 - (1 - w) * (1 - w)
 							local fade = math.min(1, w * 5)
 							face(RIGHT)
 							if act == "warrior" then
-								if w < 0.55 then place3(-L, 0, 1, fade) anim(0) quip("!", { 1, 0.3, 0.2 })
-								else local d = (w - 0.55) / 0.45 place3(-L * (1 - d * d), 0) anim(5) end -- (CHARGE)
-							elseif act == "rogue" then place3(-L * (1 - w), 0, 0.92, 0.3 + 0.1 * math.sin(t * 3)) anim(4)
+								if w < 0.55 then place3(-laneLen, 0, 1, fade) anim(0) quip("!", { 1, 0.3, 0.2 })
+								else local d = (w - 0.55) / 0.45 place3(-laneLen * (1 - d * d), 0) anim(5) end -- (CHARGE)
+							elseif act == "rogue" then place3(-laneLen * (1 - w), 0, 0.92, 0.3 + 0.1 * math.sin(t * 3)) anim(4)
 							elseif act == "mage" then
 								local hop = math.min(3, math.floor(w * 4))
 								local inHop = w * 4 - math.floor(w * 4)
-								place3(-L + hop * L / 3, 0, 1, inHop < 0.12 and 0.1 or 1) anim(0)
+								place3(-laneLen + hop * laneLen / 3, 0, 1, inHop < 0.12 and 0.1 or 1) anim(0)
 								if inHop < 0.2 then r.beam:SetAlpha(0.35) r.beam:SetVertexColor(col[1], col[2], col[3], 1) end
-							elseif act == "priest" then place3(-L * (1 - ease), 8 + math.sin(t * 3) * 3, 1, fade) anim(0)
+							elseif act == "priest" then place3(-laneLen * (1 - ease), 8 + math.sin(t * 3) * 3, 1, fade) anim(0)
 							elseif act == "paladin" then
-								place3(-L * (1 - ease), 0, 1, fade) anim(4)
+								place3(-laneLen * (1 - ease), 0, 1, fade) anim(4)
 								r.bubble:ClearAllPoints() r.bubble:SetPoint("CENTER", md, "CENTER", 0, 0)
 								r.bubble:SetSize(58, 58) r.bubble:SetVertexColor(1, 0.85, 0.35, 1) r.bubble:SetAlpha(0.7)
-							elseif act == "druid" then place3(-L * (1 - ease), 2, 1, fade) face(-t * 12) anim(5) -- (spinning in)
-							elseif act == "shaman" then place3(-L * (1 - ease), math.abs(math.sin(t * 6)) * 11, 1, fade) anim(5)
-							else place3(-L * (1 - ease), 0, 1, fade) anim(4) end -- (my rider, the warlock, anyone)
-							if act == "real" and z.who then quip(z.who .. (z.tip and "  tipped!" or ""), { 1, 0.82, 0.3 }) end
+							elseif act == "druid" then place3(-laneLen * (1 - ease), 2, 1, fade) face(-t * 12) anim(5) -- (spinning in)
+							elseif act == "shaman" then place3(-laneLen * (1 - ease), math.abs(math.sin(t * 6)) * 11, 1, fade) anim(5)
+							else place3(-laneLen * (1 - ease), 0, 1, fade) anim(4) end -- (my rider, the warlock, anyone)
+							if act == "real" and z.who then quip(z.who .. (z.tip and L["  tipped!"] or ""), { 1, 0.82, 0.3 }) end
 						elseif k < CHARGE then
 							local c = (k - WALK) / (CHARGE - WALK)
 							place3(0, 0)
 							r.beam:SetAlpha(c * 0.6)
 							r.beam:SetVertexColor(tint[1], tint[2], tint[3], 1)
-							if act == "real" then face(FRONT) anim(66) if z.who then quip(z.who .. (z.tip and "  tipped!" or ""), { 1, 0.82, 0.3 }) end
-							elseif act == "warrior" then face(t * 25) anim(0) quip("Whirlwind!", col)
+							if act == "real" then face(FRONT) anim(66) if z.who then quip(z.who .. (z.tip and L["  tipped!"] or ""), { 1, 0.82, 0.3 }) end
+							elseif act == "warrior" then face(t * 25) anim(0) quip(L["Whirlwind!"], col)
 							elseif act == "rogue" then face(RIGHT) anim(0) place3(0, 0, 0.92, c < 0.3 and 0.35 or 1) if c >= 0.3 then quip("!", { 1, 0.2, 0.2 }) end
 							elseif act == "mage" then face(FRONT) anim(0) quip("*blink*", col)
 							elseif act == "priest" then face(FRONT) anim(0) place3(0, 8 + math.sin(t * 3) * 3) r.beam:SetAlpha(c * 0.9) r.beam:SetVertexColor(1, 1, 0.85, 1)
 							elseif act == "paladin" then face(FRONT) anim(0)
 								r.bubble:ClearAllPoints() r.bubble:SetPoint("CENTER", md, "CENTER", 0, 0)
-								r.bubble:SetSize(58, 58) r.bubble:SetVertexColor(1, 0.85, 0.35, 1) r.bubble:SetAlpha(0.7 + 0.3 * math.sin(t * 12)) quip("Bubble!", col)
-							elseif act == "druid" then face(-t * 4) anim(0) quip("Moonkin!", col)
+								r.bubble:SetSize(58, 58) r.bubble:SetVertexColor(1, 0.85, 0.35, 1) r.bubble:SetAlpha(0.7 + 0.3 * math.sin(t * 12)) quip(L["Bubble!"], col)
+							elseif act == "druid" then face(-t * 4) anim(0) quip(L["Moonkin!"], col)
 							elseif act == "warlock" then -- second thoughts: turns round and walks off
 								local back = math.min(1, c * 1.6)
 								place3(-24 * back, 0) face(-RIGHT) anim(4)
-								if c > 0.3 then quip("Nope!", col) end
+								if c > 0.3 then quip(L["Nope!"], col) end
 							elseif act == "shaman" then face(FRONT) place3(0, math.abs(math.sin(t * 8)) * 4) anim(0)
 							else face(FRONT) anim(0) end
 						else
@@ -5935,7 +5937,7 @@ local function build()
 							anim(0)
 							r.beam:SetAlpha(math.max(0, 0.6 * (1 - z2)))
 							r.beam:SetVertexColor(tint[1], tint[2], tint[3], 1)
-							if act == "warlock" and z2 < 0.4 then quip("Nooo-", col)
+							if act == "warlock" and z2 < 0.4 then quip(L["Nooo-"], col)
 							elseif act == "paladin" and z2 < 0.25 then
 								r.bubble:ClearAllPoints() r.bubble:SetPoint("CENTER", r.pad, "CENTER", 0, 14)
 								r.bubble:SetSize(58 + z2 * 120, 58 + z2 * 120) r.bubble:SetAlpha(0.8 * (1 - z2 * 4))
@@ -5948,7 +5950,7 @@ local function build()
 							local w = k / WALK
 							local ease = 1 - (1 - w) * (1 - w)
 							local step = math.abs(math.sin(t * 9)) * 2.2
-							r.flyer:SetPoint("BOTTOM", r.pad, "CENTER", -L * (1 - ease), 2 + step)
+							r.flyer:SetPoint("BOTTOM", r.pad, "CENTER", -laneLen * (1 - ease), 2 + step)
 							r.flyer:SetSize(14, 14)
 							r.flyer:SetVertexColor(GREEN[1], GREEN[2], GREEN[3], 1)
 							r.flyer:SetAlpha(math.min(1, w * 5))
@@ -5976,36 +5978,36 @@ local function build()
 						local step = math.abs(math.sin(t * 9)) * 2
 						r.flyer:SetAlpha(math.min(1, w * 6))
 						if act == "warrior" then -- waits, then CHARGES
-							if w < 0.6 then at(-L, 2 + math.abs(math.sin(t * 14)) * 1) say("!", { 1, 0.3, 0.2 }, 0)
-							else local d = (w - 0.6) / 0.4 at(-L * (1 - d * d), 2) spin(-0.35) end
+							if w < 0.6 then at(-laneLen, 2 + math.abs(math.sin(t * 14)) * 1) say("!", { 1, 0.3, 0.2 }, 0)
+							else local d = (w - 0.6) / 0.4 at(-laneLen * (1 - d * d), 2) spin(-0.35) end
 						elseif act == "rogue" then -- sneaks in, crouched, half seen
-							at(-L * (1 - w), 2, SZ, SZ * 0.7)
+							at(-laneLen * (1 - w), 2, SZ, SZ * 0.7)
 							r.flyer:SetAlpha(0.3 + 0.1 * math.sin(t * 3))
 						elseif act == "mage" then -- blinks in three hops
 							local hop = math.min(3, math.floor(w * 4))
 							local inHop = w * 4 - math.floor(w * 4)
-							at(-L + hop * L / 3, 2)
+							at(-laneLen + hop * laneLen / 3, 2)
 							r.flyer:SetAlpha(inHop < 0.12 and 0.15 or 1)
 							if inHop < 0.2 then r.beam:SetAlpha(0.35) r.beam:SetVertexColor(col[1], col[2], col[3], 1) end
 						elseif act == "priest" then -- floats in
-							at(-L * (1 - ease), 9 + math.sin(t * 3) * 3)
+							at(-laneLen * (1 - ease), 9 + math.sin(t * 3) * 3)
 						elseif act == "paladin" then -- walks in proud, in a bubble
-							at(-L * (1 - ease), 2 + step)
+							at(-laneLen * (1 - ease), 2 + step)
 							r.bubble:ClearAllPoints() r.bubble:SetPoint("CENTER", r.flyer, "CENTER", 0, 0)
 							r.bubble:SetVertexColor(1, 0.85, 0.35, 1) r.bubble:SetAlpha(0.8)
 						elseif act == "hunter" then -- with the pet hopping behind
-							at(-L * (1 - ease), 2 + step)
+							at(-laneLen * (1 - ease), 2 + step)
 							r.pet:ClearAllPoints() r.pet:SetPoint("BOTTOM", r.flyer, "BOTTOM", -19, math.abs(math.sin(t * 12)) * 3)
 							r.pet:SetVertexColor(0.8, 0.6, 0.35, 1) r.pet:SetAlpha(1)
 						elseif act == "druid" then -- cartwheels
-							at(-L * (1 - ease), 5)
+							at(-laneLen * (1 - ease), 5)
 							spin(-t * 10)
 						elseif act == "warlock" then -- strolls in
-							at(-L * (1 - ease), 2 + step)
+							at(-laneLen * (1 - ease), 2 + step)
 						elseif act == "shaman" then -- big bounces
-							at(-L * (1 - ease), 2 + math.abs(math.sin(t * 6)) * 11)
+							at(-laneLen * (1 - ease), 2 + math.abs(math.sin(t * 6)) * 11)
 						elseif act == "granny" then -- her walker, tiny steps, in no hurry
-							at(-L * 0.55 * (1 - w), 2 + math.abs(math.sin(t * 5)) * 0.8, SZ * 0.85, SZ * 0.85)
+							at(-laneLen * 0.55 * (1 - w), 2 + math.abs(math.sin(t * 5)) * 0.8, SZ * 0.85, SZ * 0.85)
 							r.walker:ClearAllPoints() r.walker:SetPoint("BOTTOMLEFT", r.flyer, "BOTTOMRIGHT", 3, 0) r.walker:SetAlpha(1)
 							r.walkerTop:ClearAllPoints() r.walkerTop:SetPoint("BOTTOMRIGHT", r.walker, "TOPRIGHT", 0, 0) r.walkerTop:SetAlpha(1)
 						end
@@ -6015,28 +6017,28 @@ local function build()
 						at(0, 2)
 						r.beam:SetAlpha(c * 0.5)
 						r.beam:SetVertexColor(tint[1], tint[2], tint[3], 1)
-						if act == "warrior" then spin(t * 25) say("Whirlwind!", col)
+						if act == "warrior" then spin(t * 25) say(L["Whirlwind!"], col)
 						elseif act == "rogue" then at(0, 2, SZ, SZ * 0.7) r.flyer:SetAlpha(c < 0.3 and 0.35 or 1) if c >= 0.3 then say("!", { 1, 0.2, 0.2 }, 0) end
 						elseif act == "mage" then at(0, 2) say("*blink*", col)
 						elseif act == "priest" then at(0, 9 + math.sin(t * 3) * 3) r.beam:SetAlpha(c * 0.8) r.beam:SetVertexColor(1, 1, 0.85, 1)
 						elseif act == "paladin" then
 							r.bubble:ClearAllPoints() r.bubble:SetPoint("CENTER", r.flyer, "CENTER", 0, 0)
-							r.bubble:SetVertexColor(1, 0.85, 0.35, 1) r.bubble:SetAlpha(0.8 + 0.2 * math.sin(t * 12)) say("Bubble!", col)
+							r.bubble:SetVertexColor(1, 0.85, 0.35, 1) r.bubble:SetAlpha(0.8 + 0.2 * math.sin(t * 12)) say(L["Bubble!"], col)
 						elseif act == "hunter" then
 							r.pet:ClearAllPoints() r.pet:SetPoint("BOTTOM", r.flyer, "BOTTOM", -17, 0)
 							r.pet:SetVertexColor(0.8, 0.6, 0.35, 1) r.pet:SetAlpha(1)
-						elseif act == "druid" then at(0, 3) spin(-t * 4) say("Moonkin!", col)
+						elseif act == "druid" then at(0, 3) spin(-t * 4) say(L["Moonkin!"], col)
 						elseif act == "warlock" then -- has second thoughts: turns round and tries to walk off
 							local back = math.min(1, c * 1.6)
 							at(-22 * back, 2 + math.abs(math.sin(t * 9)) * 2)
 							r.flyer:SetTexCoord(1, 0, 0, 1)
-							if c > 0.3 then say("Nope!", col) end
+							if c > 0.3 then say(L["Nope!"], col) end
 						elseif act == "shaman" then at(0, 2 + math.abs(math.sin(t * 8)) * 4)
 						elseif act == "granny" then
 							at(0, 2, SZ * 0.85, SZ * 0.85)
 							r.walker:ClearAllPoints() r.walker:SetPoint("BOTTOMLEFT", r.flyer, "BOTTOMRIGHT", 3, 0) r.walker:SetAlpha(1)
 							r.walkerTop:ClearAllPoints() r.walkerTop:SetPoint("BOTTOMRIGHT", r.walker, "TOPRIGHT", 0, 0) r.walkerTop:SetAlpha(1)
-							say("Ooh!", col)
+							say(L["Ooh!"], col)
 						end
 					else
 						-- the portal swallows them: a shrinking spiral into the middle
@@ -6057,7 +6059,7 @@ local function build()
 						elseif act == "paladin" and z2 < 0.25 then -- the bubble pops
 							r.bubble:ClearAllPoints() r.bubble:SetPoint("CENTER", r.pad, "CENTER", 0, 10)
 							r.bubble:SetSize(38 + z2 * 100, 38 + z2 * 100) r.bubble:SetAlpha(0.8 * (1 - z2 * 4))
-						elseif act == "warlock" and z2 < 0.4 then say("Nooo-", col)
+						elseif act == "warlock" and z2 < 0.4 then say(L["Nooo-"], col)
 						end
 					end
 					local rise, risen = 0, false -- (2.41.0: written out plainly; the "+1" rises once the portal takes them)
@@ -6088,7 +6090,7 @@ ev:SetScript("OnEvent", function()
 	C_Timer.After(0.8, function()
 		if not hud then return end
 		local ok, why = pcall(build)
-		if not ok then say("The Traffic app couldn't start: " .. tostring(why)) end
+		if not ok then say(L["The Traffic app couldn't start: "] .. tostring(why)) end
 	end)
 end)
 -- counts change while the app is closed too: a quiet scan every 5 s keeps the landings (and their times) coming
@@ -6220,7 +6222,7 @@ end
 local function gold(copper)
 	if not copper then return "-" end
 	local g = copper / 10000
-	return (g >= 10 and ("%d"):format(math.floor(g + 0.5)) or ("%.1f"):format(g)) .. " gold"
+	return (g >= 10 and ("%d"):format(math.floor(g + 0.5)) or ("%.1f"):format(g)) .. L[" gold"]
 end
 
 local function build()
@@ -6231,7 +6233,7 @@ local function build()
 	f:Hide()
 	local head = text(f, "sub", "LEFT", "bold")
 	head:SetPoint("TOPLEFT", 12, -10)
-	head:SetText("Which price earned most")
+	head:SetText(L["Which price earned most"])
 	f.tabs = {}
 	for i, days in ipairs({ 7, 30 }) do
 		local b = CreateFrame("Button", nil, f)
@@ -6241,14 +6243,14 @@ local function build()
 		b.bg:SetAllPoints()
 		b.label = text(b, "caption", "CENTER")
 		b.label:SetPoint("CENTER")
-		b.label:SetText(days .. " days")
+		b.label:SetText(days .. L[" days"])
 		b:SetScript("OnClick", function() period = days f.draw() end)
 		b.days = days
 		f.tabs[i] = b
 	end
 	-- (2.20.6) Table or Chart (WuberHudDB.statsView)
 	f.views = {}
-	for i, v in ipairs({ { "table", "Table" }, { "chart", "Chart" } }) do
+	for i, v in ipairs({ { "table", L["Table"] }, { "chart", L["Chart"] } }) do
 		local b = CreateFrame("Button", nil, f)
 		b:SetSize(64, 18)
 		b:SetPoint("TOPRIGHT", -12 - (2 - i) * 68, -32)
@@ -6312,7 +6314,7 @@ local function build()
 			ti = ti + 1
 			local t = ctext(ti)
 			t:SetPoint("TOPLEFT", 12, y)
-			t:SetText("No rides in the last " .. period .. " days yet.")
+			t:SetText(L["No rides in the last "] .. period .. L[" days yet."])
 			t:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
 			return y - 18
 		end
@@ -6357,7 +6359,7 @@ local function build()
 			ti = ti + 1
 			local sum = ctext(ti, "RIGHT")
 			sum:SetPoint("TOPRIGHT", -12, y)
-			sum:SetText(("%s  ·  %d rides"):format(gold(p.copper), p.rides))
+			sum:SetText((L["%s  ·  %d rides"]):format(gold(p.copper), p.rides))
 			sum:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
 			y = y - 16
 			si = si + 1
@@ -6399,7 +6401,7 @@ local function build()
 				ti = ti + 1
 				local t = ctext(ti)
 				t:SetPoint("TOPLEFT", 12, y)
-				t:SetText(("Best gold an hour: %s at %s"):format(gold(rate), NS.coins(best.price)))
+				t:SetText((L["Best gold an hour: %s at %s"]):format(gold(rate), NS.coins(best.price)))
 				t:SetTextColor(GREEN[1], GREEN[2], GREEN[3])
 				y = y - 16
 			end
@@ -6421,7 +6423,7 @@ local function build()
 			b.label:SetTextColor(on and 1 or 0.7, on and 1 or 0.68, on and 1 or 0.78)
 		end
 		local W_ = f:GetWidth()
-		f.cols:SetText(view == "chart" and "Where your gold came from" or "price")
+		f.cols:SetText(view == "chart" and L["Where your gold came from"] or L["price"])
 		local list = gather(period)
 		for _, l in pairs(f.lines) do l.a:Hide() l.b:Hide() l.c:Hide() l.d:Hide() l.bar:Hide() end
 		for _, t in ipairs(f.segs) do t:Hide() end
@@ -6432,7 +6434,7 @@ local function build()
 			f.note:ClearAllPoints()
 			f.note:SetPoint("TOPLEFT", 12, y - 8)
 			f.note:SetWidth(W_ - 24)
-			f.note:SetText("Each bar is a place, as long as the gold it earned; the colours are the fares it came from. Gold from Wuber's own ride log.")
+			f.note:SetText(L["Each bar is a place, as long as the gold it earned; the colours are the fares it came from. Gold from Wuber's own ride log."])
 			return
 		end
 		local function put(a, b, c, d, colour, barK)
@@ -6457,12 +6459,12 @@ local function build()
 			y = y - 18
 		end
 		if #list == 0 then
-			put("No rides in the last " .. period .. " days yet.", nil, nil, nil, MUTED)
+			put(L["No rides in the last "] .. period .. L[" days yet."], nil, nil, nil, MUTED)
 		end
 		for i = 1, math.min(SHOW_PLACES, #list) do
 			local p = list[i]
 			y = y - 6
-			put(p.name, p.rides .. " rides", gold(p.copper), "gold an hour", nil)
+			put(p.name, p.rides .. L[" rides"], gold(p.copper), L["gold an hour"], nil)
 			local lastHead = f.lines[n]
 			lastHead.a:SetTextColor(1, 1, 1)
 			lastHead.b:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
@@ -6490,15 +6492,15 @@ local function build()
 			for _, s in ipairs(p.list) do
 				if pick[s] then
 					local isBest = best == s and #p.list > 1
-					local rate = s.rate and gold(s.rate) or (s.sec > 0 and ("%dm open"):format(math.floor(s.sec / 60)) or "not timed yet")
-					put("   at " .. NS.coins(s.price) .. (isBest and "  |cff5ce673best|r" or ""), s.rides .. " rides", gold(s.copper), rate,
+					local rate = s.rate and gold(s.rate) or (s.sec > 0 and (L["%dm open"]):format(math.floor(s.sec / 60)) or L["not timed yet"])
+					put(L["   at "] .. NS.coins(s.price) .. (isBest and L["  |cff5ce673best|r"] or ""), s.rides .. L[" rides"], gold(s.copper), rate,
 						isBest and GREEN or nil, s.rate and top > 0 and s.rate / top or nil)
 					if not s.rate then f.lines[n].d:SetTextColor(MUTED[1], MUTED[2], MUTED[3]) end
-					if s.price == now then f.lines[n].a:SetText(f.lines[n].a:GetText() .. "  |cffb894ff(now)|r") end
+					if s.price == now then f.lines[n].a:SetText(f.lines[n].a:GetText() .. L["  |cffb894ff(now)|r"]) end
 				end
 			end
 			if restN > 0 then
-				put(("   %d other price%s"):format(restN, restN == 1 and "" or "s"), restR .. " rides", gold(restC), "", MUTED)
+				put((L["   %d other price%s"]):format(restN, restN == 1 and "" or "s"), restR .. L[" rides"], gold(restC), "", MUTED)
 				f.lines[n].d:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
 			end
 		end
@@ -6507,8 +6509,8 @@ local function build()
 		f.note:ClearAllPoints()
 		f.note:SetPoint("TOPLEFT", 12, y - 10)
 		f.note:SetWidth(W_ - 24)
-		f.note:SetText("Rides and gold come from Wuber's own ride log. Gold an hour counts the time you were open at that price, which the HUD only records"
-			.. (first and (" since " .. first:sub(7, 8) .. "/" .. first:sub(5, 6)) or " from now on") .. "; a price needs 30 minutes open before it gets a rate.")
+		f.note:SetText(L["Rides and gold come from Wuber's own ride log. Gold an hour counts the time you were open at that price, which the HUD only records"]
+			.. (first and (L[" since "] .. first:sub(7, 8) .. "/" .. first:sub(5, 6)) or L[" from now on"]) .. L["; a price needs 30 minutes open before it gets a rate."])
 	end
 	local wait = 0
 	f:SetScript("OnShow", function() wait = 0 end)
@@ -6528,7 +6530,7 @@ ev:SetScript("OnEvent", function()
 	C_Timer.After(0.8, function()
 		if not hud then return end
 		local ok, why = pcall(build)
-		if not ok then say("The Stats app couldn't start: " .. tostring(why)) end
+		if not ok then say(L["The Stats app couldn't start: "] .. tostring(why)) end
 	end)
 end)
 end)()
@@ -6562,10 +6564,10 @@ tick:SetScript("OnUpdate", function(_, dt)
 	local key = now and (now.level .. "|" .. now.key) or nil
 	if key ~= lastKey then
 		if now then
-			if NS.logLine then NS.logLine("mine", now.level == "bad" and "r" or "a", "Wuber: " .. now.line .. (now.todo and (". " .. now.todo) or "")) end
+			if NS.logLine then NS.logLine("mine", now.level == "bad" and "r" or "a", L["Wuber: "] .. now.line .. (now.todo and (". " .. now.todo) or "")) end
 			if NS.notify and now.level == "bad" then NS.notify("alert") end
 		elseif lastKey and NS.logLine then
-			NS.logLine("mine", "g", "Wuber: riders can see you again")
+			NS.logLine("mine", "g", L["Wuber: riders can see you again"])
 		end
 		lastKey = key
 	end
@@ -6584,19 +6586,19 @@ end)()
 ---------------------------------------------------------------------------
 ;(function()
 local BLOCK, KEEP, STEP = 300, 4 * 86400, 2500
-local WINDOWS = { { 1800, "30 min" }, { 3600, "1 hour" }, { 10800, "3 hours" } }
+local WINDOWS = { { 1800, L["30 min"] }, { 3600, L["1 hour"] }, { 10800, L["3 hours"] } }
 local GREEN, GOLD, MUTED, VIOLET, WHITE = { 0.36, 0.9, 0.45 }, { 1, 0.82, 0.3 }, { 0.55, 0.53, 0.63 }, { 0.72, 0.58, 1 }, { 1, 1, 1 }
 local MEDIA = "Interface\\AddOns\\WuberHud\\Media\\"
 local GAGS = {
-	"Counting the shards. Twice.",
-	"Interviewing the gryphons...",
-	"Asking a goblin economist (he wants a fee)...",
-	"Teaching the Voidwalker spreadsheets...",
-	"Polishing the crystal ball...",
-	"Checking under the portal for loose silver...",
-	"Consulting the Cartel's price charts...",
-	"Running the numbers. Then running them again.",
-	"The Imp says it knows. The Imp does not know.",
+	L["Counting the shards. Twice."],
+	L["Interviewing the gryphons..."],
+	L["Asking a goblin economist (he wants a fee)..."],
+	L["Teaching the Voidwalker spreadsheets..."],
+	L["Polishing the crystal ball..."],
+	L["Checking under the portal for loose silver..."],
+	L["Consulting the Cartel's price charts..."],
+	L["Running the numbers. Then running them again."],
+	L["The Imp says it knows. The Imp does not know."],
 }
 local frame
 local function placeName(p) return p and tostring(W.PlaceLabel and W.PlaceLabel(p) or p) or nil end
@@ -6682,17 +6684,17 @@ local function analyse(secs)
 		return { name = name, why = why, rate = copper / hours, rides = rideN, kept = kept }
 	end
 	local plans = {}
-	plans[#plans + 1] = plan("What you did", nil, function(b) return b.price end)
+	plans[#plans + 1] = plan(L["What you did"], nil, function(b) return b.price end)
 	plans[1].you = true
 	local cheapest = nil
 	for _, b in ipairs(blocks) do if b.low and (not cheapest or b.low < cheapest) then cheapest = b.low end end
-	plans[#plans + 1] = plan("Chill: always the cheapest", "matched the cheapest driver every 5 minutes; alone, stayed put",
+	plans[#plans + 1] = plan(L["Chill: always the cheapest"], L["matched the cheapest driver every 5 minutes; alone, stayed put"],
 		function(b) return b.alone and b.price or b.low or cheapest end)
 	for _, p in ipairs(measured) do
 		if #plans >= 6 then break end
-		plans[#plans + 1] = plan("Always " .. NS.coins(p), nil, function() return p end)
+		plans[#plans + 1] = plan(L["Always "] .. NS.coins(p), nil, function() return p end)
 	end
-	plans[#plans + 1] = plan("Perfect hindsight", "the best measured price in every 5 minutes; alone, up to 50 silver more (as far as riders can be assumed to keep coming)", function(b)
+	plans[#plans + 1] = plan(L["Perfect hindsight"], L["the best measured price in every 5 minutes; alone, up to 50 silver more (as far as riders can be assumed to keep coming)"], function(b)
 		local best, bestC = b.price, b.on * b.price
 		local cands = { unpack(measured) }
 		if b.alone then for p = b.price + STEP, math.min(math.max(soloCap, b.price), b.price + 2 * STEP), STEP do cands[#cands + 1] = p end end
@@ -6742,7 +6744,7 @@ local function text(parent, size, justify, weight)
 	fs:SetWordWrap(false)
 	return fs
 end
-local function hourName(h) return ((h % 12 == 0) and 12 or h % 12) .. (h < 12 and " am" or " pm") end
+local function hourName(h) return ((h % 12 == 0) and 12 or h % 12) .. (h < 12 and L[" am"] or L[" pm"]) end
 
 local function build()
 	-- the first time: the last hour the share count already holds, so there's something to show straight away
@@ -6760,7 +6762,7 @@ local function build()
 	f:Hide()
 	local head = text(f, "sub", "LEFT", "bold")
 	head:SetPoint("TOPLEFT", 12, -10)
-	head:SetText("What if...")
+	head:SetText(L["What if..."])
 	WuberHudDB.whatifWin = WuberHudDB.whatifWin or 3600
 	f.tabs = {}
 	for i, w in ipairs(WINDOWS) do
@@ -6804,7 +6806,7 @@ local function build()
 	end
 	mz.title = text(mz, "body", "CENTER", "bold")
 	mz.title:SetPoint("TOP", 0, -118)
-	mz.title:SetText("Measuring...")
+	mz.title:SetText(L["Measuring..."])
 	mz.barBg = mz:CreateTexture(nil, "BORDER")
 	mz.barBg:SetColorTexture(1, 1, 1, 0.08)
 	mz.barBg:SetSize(240, 6)
@@ -6881,14 +6883,14 @@ local function build()
 			local part = math.min(1, have / need)
 			f.mz.bar:SetWidth(math.max(1, 240 * part))
 			local m = NS.model
-			f.mz.count:SetText((type(m) == "table" and m.place) and ("%d of %d minutes at %s"):format(have * 5, need * 5, placeName(m.place))
-				or "Open up in Wuber to start measuring")
+			f.mz.count:SetText((type(m) == "table" and m.place) and (L["%d of %d minutes at %s"]):format(have * 5, need * 5, placeName(m.place))
+				or L["Open up in Wuber to start measuring"])
 			return
 		end
 		local you, top = a.plans[1], 0
 		for _, p in ipairs(a.plans) do top = math.max(top, p.rate) end
-		f.rz.big:SetText(gold(you.rate) .. " an hour")
-		f.rz.sub:SetText(("What you made at %s, the last %s"):format(a.here or "your place", WINDOWS[1][1] == win and "30 minutes" or win == 3600 and "hour" or "3 hours"))
+		f.rz.big:SetText(gold(you.rate) .. L[" an hour"])
+		f.rz.sub:SetText((L["What you made at %s, the last %s"]):format(a.here or L["your place"], WINDOWS[1][1] == win and L["30 minutes"] or win == 3600 and "hour" or L["3 hours"]))
 		local order = {}
 		for i, p in ipairs(a.plans) do order[i] = p end
 		table.sort(order, function(x, y) if x.rate ~= y.rate then return x.rate > y.rate end return x.you == true end)
@@ -6905,11 +6907,11 @@ local function build()
 				row.bar:SetWidth(math.max(2, (W_ - 24) * (top > 0 and p.rate / top or 0)))
 				local diff = p.rate - you.rate
 				local mine = p.name:find("^Chill") and (WuberHudDB.style == "generous" or WuberHudDB.style == "chill" or WuberHudDB.style == "busy") -- (2.32.0: the plan your style follows)
-				row.name:SetText(p.name .. (p.you and "" or (p.kept > 0 and "  |cff8c8aa0*|r" or "")) .. (mine and "  |cffb894ff(your style)|r" or ""))
+				row.name:SetText(p.name .. (p.you and "" or (p.kept > 0 and "  |cff8c8aa0*|r" or "")) .. (mine and L["  |cffb894ff(your style)|r"] or ""))
 				row.name:SetTextColor(p.you and 1 or 0.85, p.you and 1 or 0.85, p.you and 1 or 0.9)
-				row.val:SetText(gold(p.rate) .. (p.you and "" or (math.abs(diff) >= 100 and ("  |cff%s%s%s|r"):format(diff > 0 and "5ce67a" or "ff6b6b", diff > 0 and "+" or "-", gold(math.abs(diff))) or "  same")))
-				row.plan, row.why = p.name, p.why or (p.you and "Your own prices and rides." or "This price in every 5 minutes, where it was measured here.")
-				if p.kept > 0 then row.why = row.why .. ("\n\n* %d of %d blocks couldn't be judged at this price, so they count as you drove them."):format(p.kept, a.blocks) end
+				row.val:SetText(gold(p.rate) .. (p.you and "" or (math.abs(diff) >= 100 and (L["  |cff%s%s%s|r"]):format(diff > 0 and "5ce67a" or "ff6b6b", diff > 0 and "+" or "-", gold(math.abs(diff))) or L["  same"])))
+				row.plan, row.why = p.name, p.why or (p.you and L["Your own prices and rides."] or L["This price in every 5 minutes, where it was measured here."])
+				if p.kept > 0 then row.why = row.why .. (L["\n\n* %d of %d blocks couldn't be judged at this price, so they count as you drove them."]):format(p.kept, a.blocks) end
 				y = y - 32
 			end
 		end
@@ -6918,10 +6920,10 @@ local function build()
 		local gain = perfect.rate - you.rate
 		local pct = math.floor(you.rate > 0 and gain / you.rate * 100 or 0)
 		local line
-		if gain < 100 then line = "Nailed it. Even perfect pricing wouldn't have beaten you."
-		elseif pct < 5 then line = ("Perfect pricing: +%s an hour (+%d%%). Not worth the stress. Chill."):format(gold(gain), pct)
-		elseif pct < 15 then line = ("Perfect pricing: +%s an hour (+%d%%). A little on the table. No need to lose sleep."):format(gold(gain), pct)
-		else line = ("Perfect pricing: +%s an hour (+%d%%). There's real gold in getting this right."):format(gold(gain), pct) end
+		if gain < 100 then line = L["Nailed it. Even perfect pricing wouldn't have beaten you."]
+		elseif pct < 5 then line = (L["Perfect pricing: +%s an hour (+%d%%). Not worth the stress. Chill."]):format(gold(gain), pct)
+		elseif pct < 15 then line = (L["Perfect pricing: +%s an hour (+%d%%). A little on the table. No need to lose sleep."]):format(gold(gain), pct)
+		else line = (L["Perfect pricing: +%s an hour (+%d%%). There's real gold in getting this right."]):format(gold(gain), pct) end
 		f.rz.verdict:ClearAllPoints()
 		f.rz.verdict:SetPoint("TOPLEFT", 12, y - 6)
 		f.rz.verdict:SetWidth(W_ - 24)
@@ -6933,19 +6935,19 @@ local function build()
 		f.rz.note:ClearAllPoints()
 		f.rz.note:SetPoint("TOPLEFT", 12, y)
 		f.rz.note:SetWidth(W_ - 24)
-		f.rz.note:SetText(("%d blocks of 5 minutes%s. Prices measured here: %s. Plans only use measured prices; alone, riders are assumed to keep coming for up to 50 silver more. Tips aren't counted. Hindsight is easy: this is what could have been, not a promise.")
-			:format(a.blocks, a.alone > 0 and (", " .. a.alone .. " of them alone") or "", #ms > 0 and table.concat(ms, ", ") or "none yet (try another price for a while)"))
+		f.rz.note:SetText((L["%d blocks of 5 minutes%s. Prices measured here: %s. Plans only use measured prices; alone, riders are assumed to keep coming for up to 50 silver more. Tips aren't counted. Hindsight is easy: this is what could have been, not a promise."])
+			:format(a.blocks, a.alone > 0 and (", " .. a.alone .. L[" of them alone"]) or "", #ms > 0 and table.concat(ms, ", ") or L["none yet (try another price for a while)"]))
 		y = y - (f.rz.note:GetStringHeight() or 30) - 10
 		local pat, hrs, nd = patterns()
 		f.rz.pat:ClearAllPoints()
 		f.rz.pat:SetPoint("TOPLEFT", 12, y)
 		f.rz.pat:SetWidth(W_ - 24)
 		if pat and pat.hour then
-			f.rz.pat:SetText(("|cffb894ffPatterns|r  Busiest here: %s to %s, at least %d rides an hour (%d days of data). More patterns as the data grows.")
+			f.rz.pat:SetText((L["|cffb894ffPatterns|r  Busiest here: %s to %s, at least %d rides an hour (%d days of data). More patterns as the data grows."])
 				:format(hourName(pat.hour), hourName((pat.hour + 1) % 24), math.floor(pat.rate + 0.5), pat.days))
 		else
-			f.rz.pat:SetText(("|cffb894ffPatterns|r  %d of 12 hours here collected%s. Time-of-day patterns come once there's enough.")
-				:format(math.floor(hrs or 0), (nd or 0) < 2 and ", over 2 days or more" or ""))
+			f.rz.pat:SetText((L["|cffb894ffPatterns|r  %d of 12 hours here collected%s. Time-of-day patterns come once there's enough."])
+				:format(math.floor(hrs or 0), (nd or 0) < 2 and L[", over 2 days or more"] or ""))
 		end
 	end
 	local wait = 0
@@ -6989,7 +6991,7 @@ ev:SetScript("OnEvent", function()
 	C_Timer.After(0.8, function()
 		if not hud then return end
 		local ok, why = pcall(build)
-		if not ok then NS.say("The What if app couldn't start: " .. tostring(why)) end
+		if not ok then NS.say(L["The What if app couldn't start: "] .. tostring(why)) end
 	end)
 end)
 end)()
@@ -7006,8 +7008,8 @@ end)()
 -- Community Edition's favourites card. (2.42.0: shared free rides whisper to your own other summoner.) Only the captain or a Warlock can gift (Wuber's rule).
 ---------------------------------------------------------------------------
 ;(function()
-local EVERY = { { 0, "Off" }, { 2, "2nd" }, { 3, "3rd" }, { 4, "4th" }, { 5, "5th" } }
-local PICKS = { { 0, "Off" }, { 1, "1" }, { 2, "2" }, { 3, "3" } } -- (2.32.0: 3 at most, so it's never a lot of mail)
+local EVERY = { { 0, L["Off"] }, { 2, "2nd" }, { 3, "3rd" }, { 4, "4th" }, { 5, "5th" } }
+local PICKS = { { 0, L["Off"] }, { 1, "1" }, { 2, "2" }, { 3, "3" } } -- (2.32.0: 3 at most, so it's never a lot of mail)
 local OWED_DAYS = 14
 local GREEN, GOLD, MUTED, VIOLET, AMBER = { 0.36, 0.9, 0.45 }, { 1, 0.82, 0.3 }, { 0.55, 0.53, 0.63 }, { 0.72, 0.58, 1 }, { 1, 0.7, 0.25 }
 local frame
@@ -7235,7 +7237,7 @@ function S.heard(text)
 		local mine, all = S.sum()
 		S.same = p[3] == ("%d"):format(mine)
 		if S.same then
-			if not S.said then S.said = true NS.say("Free rides are shared with " .. S.on() .. ": both count the same.") end
+			if not S.said then S.said = true NS.say(L["Free rides are shared with "] .. S.on() .. L[": both count the same."]) end
 		elseif #S.queue == 0 and GetTime() - S.dumpAt > 20 then
 			S.dumpAt = GetTime()
 			for k in pairs(all) do S.queue[#S.queue + 1] = k S.queued[k] = true end
@@ -7287,31 +7289,31 @@ function S.status()
 	local to = S.on()
 	if not to then return "off", MUTED end
 	if not S.heardAt or GetTime() - S.heardAt > 150 then
-		return ("no answer from %s yet (is it online, with this set to %s?)"):format(to, tostring((W.Full and W.Me and W.Full(W.Me())) or "this character")), AMBER
+		return (L["no answer from %s yet (is it online, with this set to %s?)"]):format(to, tostring((W.Full and W.Me and W.Full(W.Me())) or L["this character"])), AMBER
 	end
 	if S.theirs and S.theirs ~= (tonumber(g().every) or 0) then
-		return ("with %s, who has %s here. Set both the same."):format(to, S.theirs >= 2 and ("every " .. ordinal(S.theirs)) or "Off"), AMBER
+		return (L["with %s, who has %s here. Set both the same."]):format(to, S.theirs >= 2 and (L["every "] .. ordinal(S.theirs)) or L["Off"]), AMBER
 	end
-	if not S.same or #S.queue > 0 then return "with " .. to .. ", catching up", AMBER end
-	return "with " .. to .. ", up to date", GREEN
+	if not S.same or #S.queue > 0 then return L["with "] .. to .. L[", catching up"], AMBER end
+	return L["with "] .. to .. L[", up to date"], GREEN
 end
 function NS.giftShare(name)
 	name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
 	local d = g()
 	if name == "" then
-		return NS.say("Shared free rides: " .. S.status() .. ". /wuhud share Name Surname shares them with your other summoner, /wuhud share off stops it.")
+		return NS.say(L["Shared free rides: "] .. S.status() .. L[". /wuhud share Name Surname shares them with your other summoner, /wuhud share off stops it."])
 	end
 	if name:lower() == "off" then
 		d.share = nil
 		S.restart()
-		return NS.say("Free rides are no longer shared on this character. Everyone keeps the count they have now.")
+		return NS.say(L["Free rides are no longer shared on this character. Everyone keeps the count they have now."])
 	end
 	local k = key(name)
-	if not k or not name:find("%S+[%s%-]+%S+") or name:find("[~;|%c]") then return NS.say("That needs the full name, first name and surname.") end
-	if k == key(W.Me and W.Me() or "") then return NS.say("That's this character. Use the name of your other summoner.") end
+	if not k or not name:find("%S+[%s%-]+%S+") or name:find("[~;|%c]") then return NS.say(L["That needs the full name, first name and surname."]) end
+	if k == key(W.Me and W.Me() or "") then return NS.say(L["That's this character. Use the name of your other summoner."]) end
 	d.share, S.said = name, nil
 	S.restart()
-	NS.say("Sharing free rides with " .. name .. ". On that character, type: /wuhud share " .. tostring((W.Full and W.Full(W.Me())) or "this one's name"))
+	NS.say(L["Sharing free rides with "] .. name .. L[". On that character, type: /wuhud share "] .. tostring((W.Full and W.Full(W.Me())) or L["this one's name"]))
 	return true
 end
 
@@ -7401,12 +7403,12 @@ local function freeWhy(c, d)
 	local k = c.key or key(c.name)
 	local o = k and d.owed[k]
 	if o then
-		if time() - (o.at or 0) > OWED_DAYS * 86400 then d.owed[k] = nil else return "rider of the shift" end
+		if time() - (o.at or 0) > OWED_DAYS * 86400 then d.owed[k] = nil else return L["rider of the shift"] end
 	end
 	local every = tonumber(d.every) or 0
 	if every < 2 or not k then return nil end
 	local e = tally(d)[k]
-	if e and (e.paid or 0) >= every - 1 then return "every " .. ordinal(every) .. " ride free" end
+	if e and (e.paid or 0) >= every - 1 then return L["every "] .. ordinal(every) .. L[" ride free"] end
 	return nil
 end
 
@@ -7437,7 +7439,7 @@ C_Timer.NewTicker(1, function()
 					d.last[k] = time()
 					table.insert(d.given, { t = time(), name = c.name, worth = price, why = why })
 					while #d.given > 50 do table.remove(d.given, 1) end
-					if NS.logLine then NS.logLine("mine", "g", ("Free ride for %s (%s)"):format(short(c.name), why)) end
+					if NS.logLine then NS.logLine("mine", "g", (L["Free ride for %s (%s)"]):format(short(c.name), why)) end
 					if NS.notify then NS.notify("tip") end
 				end
 			end
@@ -7602,7 +7604,7 @@ function NS.giftShiftEnd(sum)
 	end
 	NS.lastPicks = { at = time(), names = list }
 	if #list > 0 then
-		NS.say("Riders of the shift: " .. table.concat(list, ", ") .. ". Their next ride is free. You can send each a thank-you mail from the Style app if you like.")
+		NS.say(L["Riders of the shift: "] .. table.concat(list, ", ") .. L[". Their next ride is free. You can send each a thank-you mail from the Style app if you like."])
 		if NS.notify then NS.notify("trophy") end
 	end
 	return list
@@ -7621,7 +7623,7 @@ local function mailFor(k)
 	local o = g().owed[k]
 	if not o then return end
 	if not (MailFrame and MailFrame:IsShown() and SendMailNameEditBox) then
-		NS.say("Open a mailbox first, then press Mail again.")
+		NS.say(L["Open a mailbox first, then press Mail again."])
 		return
 	end
 	if MailFrameTab_OnClick then pcall(MailFrameTab_OnClick, nil, 2) end
@@ -7633,7 +7635,7 @@ local function mailFor(k)
 	if SendMailSubjectEditBox then SendMailSubjectEditBox:SetText("Your next summon's on me!") end
 	if SendMailBodyEditBox then
 		SendMailBodyEditBox:SetText(("Hi %s,\n\nThanks for riding with me%s. You were picked as one of my riders of the shift, so your next summon%s is on me: just book as usual through Wuber and it'll be free.\n\nSee you soon,\n%s")
-			:format(full, (o.rides or 0) > 1 and (" - " .. o.rides .. " rides last shift") or "", o.place and (" to " .. o.place) or "", me))
+			:format(full, (o.rides or 0) > 1 and (" - " .. o.rides .. L[" rides last shift"]) or "", o.place and (L[" to "] .. o.place) or "", me))
 	end
 	mailing = k -- (marked as mailed once the game says the mail went)
 end
@@ -7660,10 +7662,10 @@ local function dueList() -- (2.34.0: from the HUD's own tally)
 end
 local dueCache, dueAt
 local function names(list, most)
-	if #list == 0 then return "nobody yet" end
+	if #list == 0 then return L["nobody yet"] end
 	local shown = {}
 	for i = 1, math.min(most, #list) do shown[i] = list[i] end
-	return table.concat(shown, ", ") .. (#list > most and (" +" .. (#list - most) .. " more") or "")
+	return table.concat(shown, ", ") .. (#list > most and (" +" .. (#list - most) .. L[" more"]) or "")
 end
 
 local function text(parent, size, justify, weight)
@@ -7693,7 +7695,7 @@ local function build()
 	local y = -10
 	local head = text(f, "sub", "LEFT", "bold")
 	head:SetPoint("TOPLEFT", 12, y)
-	head:SetText("Your style")
+	head:SetText(L["Your style"])
 	f.head = head
 	-- (2.32.0) the styles: one click sets the price steps and the gifts below
 	f.styles = {}
@@ -7707,13 +7709,13 @@ local function build()
 			GameTooltip:AddLine(st.blurb, 0.8, 0.8, 0.8, true)
 			local sp = st.steps
 			GameTooltip:AddLine(" ")
-			GameTooltip:AddDoubleLine("Price steps", (not (sp.solo or sp.cheap or sp.busy)) and "never up" or table.concat((function()
+			GameTooltip:AddDoubleLine(L["Price steps"], (not (sp.solo or sp.cheap or sp.busy)) and L["never up"] or table.concat((function()
 				local o = {}
 				if sp.solo then o[#o + 1] = "alone" end
-				if sp.cheap then o[#o + 1] = "still cheapest" end
+				if sp.cheap then o[#o + 1] = L["still cheapest"] end
 				if sp.busy then o[#o + 1] = "busy" end
 				return o end)(), ", "), 0.7, 0.7, 0.7, 1, 1, 1)
-			GameTooltip:AddDoubleLine("Free ride", st.every >= 2 and ("every " .. st.every .. (st.every == 2 and "nd" or st.every == 3 and "rd" or "th")) or "off", 0.7, 0.7, 0.7, 1, 1, 1)
+			GameTooltip:AddDoubleLine(L["Free ride"], st.every >= 2 and (L["every "] .. st.every .. (st.every == 2 and "nd" or st.every == 3 and "rd" or "th")) or L["off"], 0.7, 0.7, 0.7, 1, 1, 1)
 			GameTooltip:Show()
 		end)
 		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -7724,19 +7726,19 @@ local function build()
 	f.blurb:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
 	local lp = text(f, "body", "LEFT", "bold")
 	lp:SetPoint("TOPLEFT", 12, -82)
-	lp:SetText("Price steps up")
+	lp:SetText(L["Price steps up"])
 	f.lp = lp
 	-- (2.35.1) two tabs, as the page grew: Style (style, price steps, messages) and Free rides (gifts, riders of the shift)
 	WuberHudDB.styleTab = WuberHudDB.styleTab or "style"
 	f.tabs = {}
-	for i, tb in ipairs({ { "style", "Style" }, { "gifts", "Free rides" } }) do
+	for i, tb in ipairs({ { "style", L["Style"] }, { "gifts", L["Free rides"] } }) do
 		local b = chip(f, 76, tb[2], function() WuberHudDB.styleTab = tb[1] f.draw() end)
 		b:SetPoint("TOPRIGHT", -12 - (2 - i) * 80, -8)
 		b.id = tb[1]
 		f.tabs[i] = b
 	end
 	f.stepChips = {}
-	for i, e in ipairs({ { "solo", "When alone" }, { "cheap", "Still cheapest" }, { "busy", "When busy" } }) do
+	for i, e in ipairs({ { "solo", L["When alone"] }, { "cheap", L["Still cheapest"] }, { "busy", L["When busy"] } }) do
 		local b = chip(f, 100, e[2], function()
 			local sp = NS.styleSteps()
 			NS.styleTweak(e[1], not sp[e[1]])
@@ -7749,7 +7751,7 @@ local function build()
 	-- every Nth ride
 	local l1 = text(f, "body", "LEFT", "bold")
 	l1:SetPoint("TOPLEFT", 12, -130)
-	l1:SetText("Free ride every")
+	l1:SetText(L["Free ride every"])
 	f.l1 = l1
 	f.every = {}
 	for i, e in ipairs(EVERY) do
@@ -7766,7 +7768,7 @@ local function build()
 		f.every[i] = b
 	end
 	-- (2.42.0) shared with my other summoner: the button, and a box for the name in its place while it's typed
-	f.share = chip(f, 116, "Share", function()
+	f.share = chip(f, 116, L["Share"], function()
 		f.shareBox:SetText(S.on() or "")
 		f.shareBox:Show()
 		f.shareBox:SetFocus()
@@ -7776,11 +7778,11 @@ local function build()
 	f.share:SetPoint("TOPRIGHT", -12, -52)
 	f.share:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:AddLine("Share free rides", 1, 1, 1)
-		GameTooltip:AddLine("For two summoners of your own at once: a ride with either counts, and a free ride is given once, by whichever they book. Set it on both, each with the other's full name.", 0.8, 0.8, 0.8, true)
+		GameTooltip:AddLine(L["Share free rides"], 1, 1, 1)
+		GameTooltip:AddLine(L["For two summoners of your own at once: a ride with either counts, and a free ride is given once, by whichever they book. Set it on both, each with the other's full name."], 0.8, 0.8, 0.8, true)
 		local st, col = S.status()
-		GameTooltip:AddLine("Now: " .. st, col[1], col[2], col[3], true)
-		GameTooltip:AddLine("Click to type the name. Leave it empty to stop sharing.", 0.8, 0.8, 0.8, true)
+		GameTooltip:AddLine(L["Now: "] .. st, col[1], col[2], col[3], true)
+		GameTooltip:AddLine(L["Click to type the name. Leave it empty to stop sharing."], 0.8, 0.8, 0.8, true)
 		GameTooltip:Show()
 	end)
 	f.share:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -7798,7 +7800,7 @@ local function build()
 	sbg:SetColorTexture(0, 0, 0, 0.9)
 	sb.hint = text(sb, "caption", "LEFT")
 	sb.hint:SetPoint("LEFT", 6, 0)
-	sb.hint:SetText("Other summoner's full name, Enter")
+	sb.hint:SetText(L["Other summoner's full name, Enter"])
 	sb.hint:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
 	sb:SetScript("OnTextChanged", function(self) self.hint:SetShown(self:GetText() == "") end)
 	sb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
@@ -7820,7 +7822,7 @@ local function build()
 	f.everyNote:SetJustifyV("TOP")
 	-- riders of the shift
 	f.l2 = text(f, "body", "LEFT", "bold")
-	f.l2:SetText("Riders of the shift")
+	f.l2:SetText(L["Riders of the shift"])
 	f.picks = {}
 	for i, p in ipairs(PICKS) do
 		local b = chip(f, 40, p[2], function() g().picks = p[1] applyMessages() f.draw() end)
@@ -7833,20 +7835,20 @@ local function build()
 	f.picksNote:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
 	-- (2.35.0) messages
 	f.l4 = text(f, "body", "LEFT", "bold")
-	f.l4:SetText("Thanks & tip messages")
+	f.l4:SetText(L["Thanks & tip messages"])
 	f.tones = {}
-	for i, tn in ipairs({ { nil, "Yours" }, { "short", "Short" }, { "full", "Detailed" } }) do
+	for i, tn in ipairs({ { nil, L["Yours"] }, { "short", L["Short"] }, { "full", L["Detailed"] } }) do
 		local b = chip(f, 76, tn[2], function() msgsDB().tone = tn[1] applyMessages() f.draw() end)
 		b.tone = tn[1] or false
 		b:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_TOP")
 			GameTooltip:AddLine(tn[2], 1, 1, 1)
 			if not tn[1] then
-				GameTooltip:AddLine("Your own words, as you set them in Wuber's Messages. The HUD leaves them alone.", 0.8, 0.8, 0.8, true)
+				GameTooltip:AddLine(L["Your own words, as you set them in Wuber's Messages. The HUD leaves them alone."], 0.8, 0.8, 0.8, true)
 			else
 				local th, tp = wording("thanks", tn[1], g()), wording("tip", tn[1], g())
-				GameTooltip:AddLine(th and ("Thanks: " .. th) or "Nothing to say with no free rides on: yours stay.", 0.8, 0.8, 0.8, true)
-				if tp then GameTooltip:AddLine("Tip: " .. tp, 0.8, 0.8, 0.8, true) end
+				GameTooltip:AddLine(th and (L["Thanks: "] .. th) or L["Nothing to say with no free rides on: yours stay."], 0.8, 0.8, 0.8, true)
+				if tp then GameTooltip:AddLine(L["Tip: "] .. tp, 0.8, 0.8, 0.8, true) end
 			end
 			GameTooltip:Show()
 		end)
@@ -7857,18 +7859,18 @@ local function build()
 	f.cmdNote:SetWordWrap(true)
 	f.cmdNote:SetJustifyV("TOP")
 	f.cmdNote:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
-	f.pickNow = chip(f, 96, "Pick now", function()
+	f.pickNow = chip(f, 96, L["Pick now"], function()
 		local n = tonumber(g().picks) or 0
 		local s = WuberHudDB.shiftNow
 		local list = pick(n > 0 and n or 3, type(s) == "table" and s.start or nil)
-		NS.say(#list > 0 and ("Riders of the shift: " .. table.concat(list, ", ") .. ". Their next ride is free.") or "Nobody to pick yet: no rides this shift.")
+		NS.say(#list > 0 and (L["Riders of the shift: "] .. table.concat(list, ", ") .. L[". Their next ride is free."]) or L["Nobody to pick yet: no rides this shift."])
 		f.draw()
 	end)
 	-- owed
 	f.l3 = text(f, "body", "LEFT", "bold")
-	f.l3:SetText("Riders of the shift: free ride waiting")
+	f.l3:SetText(L["Riders of the shift: free ride waiting"])
 	-- (2.43.0) every waiting free ride taken back at once: a second click within 4 s does it
-	f.clear = chip(f, 64, "Clear all", function(self)
+	f.clear = chip(f, 64, L["Clear all"], function(self)
 		if GetTime() > (self.sure or 0) then
 			self.sure = GetTime() + 4
 		else
@@ -7881,8 +7883,8 @@ local function build()
 	end)
 	f.clear:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-		GameTooltip:AddLine("Clear all", 1, 1, 1)
-		GameTooltip:AddLine("Cancels every free ride waiting here. Anyone you've mailed has been promised theirs. Click twice to do it.", 0.8, 0.8, 0.8, true)
+		GameTooltip:AddLine(L["Clear all"], 1, 1, 1)
+		GameTooltip:AddLine(L["Cancels every free ride waiting here. Anyone you've mailed has been promised theirs. Click twice to do it."], 0.8, 0.8, 0.8, true)
 		GameTooltip:Show()
 	end)
 	f.clear:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -7895,16 +7897,16 @@ local function build()
 		r.info = text(r, "caption", "LEFT")
 		r.info:SetPoint("LEFT", 120, 0)
 		r.info:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
-		r.mail = chip(r, 46, "Mail", function() mailFor(r.k) end)
+		r.mail = chip(r, 46, L["Mail"], function() mailFor(r.k) end)
 		r.mail:SetPoint("RIGHT", -52, 0)
 		r.mail:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-			GameTooltip:AddLine("Thank-you mail", 1, 1, 1)
-			GameTooltip:AddLine("At an open mailbox: fills in their name and a thank-you saying their next summon is free. It's optional, and nothing goes until you press Send.", 0.8, 0.8, 0.8, true)
+			GameTooltip:AddLine(L["Thank-you mail"], 1, 1, 1)
+			GameTooltip:AddLine(L["At an open mailbox: fills in their name and a thank-you saying their next summon is free. It's optional, and nothing goes until you press Send."], 0.8, 0.8, 0.8, true)
 			GameTooltip:Show()
 		end)
 		r.mail:SetScript("OnLeave", function() GameTooltip:Hide() end)
-		r.drop = chip(r, 46, "Drop", function() S.drop(r.k) f.draw() end)
+		r.drop = chip(r, 46, L["Drop"], function() S.drop(r.k) f.draw() end)
 		r.drop:SetPoint("RIGHT", 0, 0)
 		f.rows[i] = r
 	end
@@ -7921,7 +7923,7 @@ local function build()
 			lit(b, b.id == sid)
 			if b.id == sid then blurb = NS.STYLES[i].blurb end
 		end
-		f.blurb:SetText(blurb or (sid == "custom" and "Custom: your own mix. Pick a style to set everything at once." or "Pick a style to set the price steps and gifts in one click."))
+		f.blurb:SetText(blurb or (sid == "custom" and L["Custom: your own mix. Pick a style to set everything at once."] or L["Pick a style to set the price steps and gifts in one click."]))
 		local sp = NS.styleSteps()
 		for _, b in ipairs(f.stepChips) do lit(b, sp[b.key] == true) end
 		for _, b in ipairs(f.every) do lit(b, b.v == (tonumber(d.every) or 0)) end
@@ -7929,7 +7931,7 @@ local function build()
 		local tab = WuberHudDB.styleTab == "gifts" and "gifts" or "style"
 		for _, b in ipairs(f.tabs) do lit(b, b.id == tab) end
 		local onStyle, onGifts = tab == "style", tab == "gifts"
-		f.head:SetText(onStyle and "Your style" or "Free rides")
+		f.head:SetText(onStyle and L["Your style"] or L["Free rides"])
 		for _, b in ipairs(f.styles) do b:SetShown(onStyle) end
 		for _, b in ipairs(f.stepChips) do b:SetShown(onStyle) end
 		f.blurb:SetShown(onStyle)
@@ -7962,7 +7964,7 @@ local function build()
 			f.cmdNote:ClearAllPoints()
 			f.cmdNote:SetPoint("TOPLEFT", 12, ys - 46)
 			f.cmdNote:SetWidth(W_ - 24)
-			f.cmdNote:SetText("Riders can whisper you |cffffffff!free|r to see their rides and free rides with you, how quickly you summon them, and whether their next ride is free.")
+			f.cmdNote:SetText(L["Riders can whisper you |cffffffff!free|r to see their rides and free rides with you, how quickly you summon them, and whether their next ride is free."])
 			return
 		end
 		f.l1:ClearAllPoints()
@@ -7975,24 +7977,24 @@ local function build()
 		local DR = W.Drive
 		local own = type(DR) == "table" and type(DR.Template) == "function" and DR.TEMPLATES and DR.Template("greet") ~= DR.TEMPLATES.greet
 		local note
-		if every < 2 then note = "|cff8c8aa0Off. Pick a number to give regulars a free ride every so often.|r"
+		if every < 2 then note = L["|cff8c8aa0Off. Pick a number to give regulars a free ride every so often.|r"]
 		else
-			note = ("After %d paid ride%s with you, the next one is free, gifted before you cast (Wuber's greeting then says \"The ride is free.\").")
+			note = (L["After %d paid ride%s with you, the next one is free, gifted before you cast (Wuber's greeting then says \"The ride is free.\")."])
 				:format(every - 1, every - 1 == 1 and "" or "s")
-			if own then note = note .. "\n|cffffb340Your greeting has your own wording, so it will still name the fare. Reset to default (Wuber > Messages > Greeting) to say \"The ride is free.\"|r" end
-			if DR and DR.Regulars and DR.Regulars() then note = note .. "\n|cffffb340Wuber's regulars discount is on too: you may want it off, so riders don't get both.|r" end
+			if own then note = note .. L["\n|cffffb340Your greeting has your own wording, so it will still name the fare. Reset to default (Wuber > Messages > Greeting) to say \"The ride is free.\"|r"] end
+			if DR and DR.Regulars and DR.Regulars() then note = note .. L["\n|cffffb340Wuber's regulars discount is on too: you may want it off, so riders don't get both.|r"] end
 		end
 		if every >= 2 then -- (2.31.1: who's next)
 			local du = dueList()
-			note = note .. ("\n|cff5ce67aNext ride free (%d):|r %s\n|cff8c8aa0One paid ride away (%d):|r %s\n|cff8c8aa0Counting %d riders (a rider drops off after %d days without a ride).|r")
+			note = note .. (L["\n|cff5ce67aNext ride free (%d):|r %s\n|cff8c8aa0One paid ride away (%d):|r %s\n|cff8c8aa0Counting %d riders (a rider drops off after %d days without a ride).|r"])
 				:format(#du.due, names(du.due, 5), #du.near, names(du.near, 5), du.riders, TALLY_DAYS)
 		end
 		local sharing = S.on()
-		f.share.label:SetText(sharing and ("Shared: " .. S.full()) or "Share: off")
+		f.share.label:SetText(sharing and (L["Shared: "] .. S.full()) or L["Share: off"])
 		lit(f.share, sharing ~= nil)
 		if sharing then
 			local st, col = S.status()
-			note = note .. ("\n|cff%02x%02x%02xShared %s.|r"):format(math.floor(col[1] * 255), math.floor(col[2] * 255), math.floor(col[3] * 255), st)
+			note = note .. (L["\n|cff%02x%02x%02xShared %s.|r"]):format(math.floor(col[1] * 255), math.floor(col[2] * 255), math.floor(col[3] * 255), st)
 		end
 		f.everyNote:SetWidth(W_ - 24)
 		f.everyNote:SetText(note)
@@ -8008,8 +8010,8 @@ local function build()
 		local nPicks = tonumber(d.picks) or 0
 		f.pickNow:SetShown(nPicks > 0)
 		f.picksNote:SetText(nPicks > 0
-			and ("When you end a shift, %s of its riders %s picked at random to get their next ride free (more rides, better odds). Mail is optional: it's never sent for you."):format(nPicks, nPicks == 1 and "is" or "are")
-			or "Off. Turn it on to give a few random riders their next ride free when you end a shift. It's separate from the free ride above, and you never have to send mail.")
+			and (L["When you end a shift, %s of its riders %s picked at random to get their next ride free (more rides, better odds). Mail is optional: it's never sent for you."]):format(nPicks, nPicks == 1 and "is" or "are")
+			or L["Off. Turn it on to give a few random riders their next ride free when you end a shift. It's separate from the free ride above, and you never have to send mail."])
 		y = y - 46 - (f.picksNote:GetStringHeight() or 14) - 14
 		f.l3:ClearAllPoints()
 		f.l3:SetPoint("TOPLEFT", 12, y)
@@ -8025,11 +8027,11 @@ local function build()
 		-- (2.43.0) off and nobody waiting: nothing to show here
 		local quiet = nPicks == 0 and #list == 0
 		f.l3:SetShown(not quiet)
-		f.l3:SetText(("%s (%d)"):format(nPicks > 0 and "Free ride waiting" or "Still waiting for a free ride", #list))
+		f.l3:SetText(("%s (%d)"):format(nPicks > 0 and L["Free ride waiting"] or L["Still waiting for a free ride"], #list))
 		f.clear:SetShown(#list > 0)
 		f.clear:ClearAllPoints()
 		f.clear:SetPoint("TOPRIGHT", -12, y + 25)
-		f.clear.label:SetText(GetTime() <= (f.clear.sure or 0) and "Sure?" or "Clear all")
+		f.clear.label:SetText(GetTime() <= (f.clear.sure or 0) and L["Sure?"] or L["Clear all"])
 		if quiet then y = y + 22 end
 		-- (2.43.0) as many names as the page has room for, with the lines under them
 		local most = math.max(1, math.min(#f.rows, math.floor(((f:GetHeight() or 420) + y - 62) / 24)))
@@ -8042,16 +8044,16 @@ local function build()
 				r:SetPoint("RIGHT", f, "RIGHT", -12, 0)
 				r.k = e.k
 				r.name:SetText((tostring(e.o.name or "?"):gsub("%-.*$", "")))
-				r.mail.label:SetText(e.o.mailed and "Mailed" or "Mail")
+				r.mail.label:SetText(e.o.mailed and L["Mailed"] or L["Mail"])
 				r.mail.label:SetTextColor(e.o.mailed and 0.36 or 1, e.o.mailed and 0.9 or 1, e.o.mailed and 0.45 or 1)
-				r.info:SetText(((e.o.rides or 0) > 0 and (e.o.rides .. " ride" .. (e.o.rides == 1 and "" or "s") .. " · ") or "") .. date("%d %b", e.o.at or time()))
+				r.info:SetText(((e.o.rides or 0) > 0 and (e.o.rides .. L[" ride"] .. (e.o.rides == 1 and "" or "s") .. " · ") or "") .. date("%d %b", e.o.at or time()))
 				y = y - 24
 			end
 		end
 		f.none:SetShown(not quiet and (#list == 0 or #list > most))
 		f.none:ClearAllPoints()
 		f.none:SetPoint("TOPLEFT", 12, y)
-		f.none:SetText(#list == 0 and "Nobody right now." or ("+%d more (each waits until they next book, or %d days)"):format(#list - most, OWED_DAYS))
+		f.none:SetText(#list == 0 and L["Nobody right now."] or (L["+%d more (each waits until they next book, or %d days)"]):format(#list - most, OWED_DAYS))
 		if not quiet and (#list == 0 or #list > most) then y = y - 18 end
 		-- given
 		local n, worth, since = 0, 0, time() - 86400
@@ -8060,9 +8062,9 @@ local function build()
 		f.given:SetPoint("TOPLEFT", 12, y - 10)
 		f.given:SetWidth(W_ - 24)
 		local last = d.given[#d.given]
-		f.given:SetText(n > 0 and ("|cff5ce67aLast 24 hours: %d free ride%s given, worth about %s.|r%s"):format(n, n == 1 and "" or "s", NS.coins(worth),
-			last and ("\n|cff8c8aa0Latest: %s (%s), %s.|r"):format(short(last.name), last.why or "gift", date("%H:%M", last.t)) or "")
-			or "|cff8c8aa0No free rides given in the last 24 hours.|r")
+		f.given:SetText(n > 0 and (L["|cff5ce67aLast 24 hours: %d free ride%s given, worth about %s.|r%s"]):format(n, n == 1 and "" or "s", NS.coins(worth),
+			last and (L["\n|cff8c8aa0Latest: %s (%s), %s.|r"]):format(short(last.name), last.why or "gift", date("%H:%M", last.t)) or "")
+			or L["|cff8c8aa0No free rides given in the last 24 hours.|r"])
 	end
 	local wait = 0
 	f:SetScript("OnShow", function() wait = 0 end)
@@ -8085,7 +8087,7 @@ ev:SetScript("OnEvent", function()
 	C_Timer.After(0.8, function()
 		if not hud then return end
 		local ok, why = pcall(build)
-		if not ok then NS.say("The Gifts app couldn't start: " .. tostring(why)) end
+		if not ok then NS.say(L["The Gifts app couldn't start: "] .. tostring(why)) end
 	end)
 end)
 end)()
@@ -8127,18 +8129,18 @@ function NS.driverCount()
 end
 function NS.debugDrivers()
 	local c = NS.driverCount()
-	NS.say(("Wuber knows %d other drivers: %d heard on the channel, %d by whisper, %d second-hand."):format(c.all, c.channel, c.whisper, c.told))
-	NS.say(("Last heard: %d within a minute, %d within 5, %d within 11, %d longer ago. %d send a ride count."):format(c.ages[1], c.ages[2], c.ages[3], c.ages[4], c.ranked))
-	if c.place then NS.say(("At %s: %d heard, %d second-hand."):format(tostring(W.PlaceLabel and W.PlaceLabel(c.place) or c.place), c.here, c.hereTold)) end
+	NS.say((L["Wuber knows %d other drivers: %d heard on the channel, %d by whisper, %d second-hand."]):format(c.all, c.channel, c.whisper, c.told))
+	NS.say((L["Last heard: %d within a minute, %d within 5, %d within 11, %d longer ago. %d send a ride count."]):format(c.ages[1], c.ages[2], c.ages[3], c.ages[4], c.ranked))
+	if c.place then NS.say((L["At %s: %d heard, %d second-hand."]):format(tostring(W.PlaceLabel and W.PlaceLabel(c.place) or c.place), c.here, c.hereTold)) end
 	local more = 0
 	for key in pairs(NS.scouted or {}) do if not W.drivers[key] then more = more + 1 end end
-	if type(WuberHudDB) == "table" and WuberHudDB.scout then NS.say("Scout: " .. (NS.scoutStatus()) .. (NS.scouted and (" " .. more .. " drivers only your scout knows.") or "")) end
-	NS.say("Wuber's window: " .. (c.looking and "open, so it is collecting second-hand lists." or "closed, so it collects no second-hand lists."))
+	if type(WuberHudDB) == "table" and WuberHudDB.scout then NS.say(L["Scout: "] .. (NS.scoutStatus()) .. (NS.scouted and (" " .. more .. L[" drivers only your scout knows."]) or "")) end
+	NS.say(L["Wuber's window: "] .. (c.looking and L["open, so it is collecting second-hand lists."] or L["closed, so it collects no second-hand lists."]))
 	local st = safe(W.ChannelSlots)
 	if type(st) == "table" then
 		local joined, names = 0, 0
 		for _, r in ipairs(type(st.plan) == "table" and st.plan or {}) do names = names + 1 if r.joined then joined = joined + 1 end end
-		NS.say(("Channel: %s, in %d of the %d it wants, speaking on number %s."):format(tostring(st.role or "not in use"), joined, names, tostring(st.place or "- (its own messages aren't coming back)")))
+		NS.say((L["Channel: %s, in %d of the %d it wants, speaking on number %s."]):format(tostring(st.role or L["not in use"]), joined, names, tostring(st.place or L["- (its own messages aren't coming back)"])))
 	end
 	-- (2.46.2) which channel number the other open drivers say they speak on, and why this character isn't on a lower one
 	local counts = safe(part("Net.ChannelSlots").named)
@@ -8147,13 +8149,13 @@ function NS.debugDrivers()
 		if type(i) == "number" and type(n) == "number" and n > 0 then list[#list + 1] = { i, n } said = said + n end
 	end
 	table.sort(list, function(a, b) return a[1] < b[1] end)
-	for i, e in ipairs(list) do list[i] = ("%d on number %d"):format(e[2], e[1]) end
-	NS.say("Others speak: " .. (#list > 0 and table.concat(list, ", ") or "nobody on a number this character can use")
-		.. ("; %d more don't say, or are on one it was refused."):format(math.max(0, c.open - said)))
+	for i, e in ipairs(list) do list[i] = (L["%d on number %d"]):format(e[2], e[1]) end
+	NS.say(L["Others speak: "] .. (#list > 0 and table.concat(list, ", ") or L["nobody on a number this character can use"])
+		.. (L["; %d more don't say, or are on one it was refused."]):format(math.max(0, c.open - said)))
 	local cs = safe(W.ChannelStatus)
 	if type(cs) == "table" then
 		local sk = type(cs.skips) == "table" and cs.skips or {}
-		NS.say(("Passed over: %d now. This session: %d refused, %d locked, %d silent. Room for %s channels in all."):format(tonumber(cs.skippedNow) or 0,
+		NS.say((L["Passed over: %d now. This session: %d refused, %d locked, %d silent. Room for %s channels in all."]):format(tonumber(cs.skippedNow) or 0,
 			tonumber(sk.refused) or 0, tonumber(sk.lock) or 0, tonumber(sk.silent) or 0, tostring(cs.limit or "?")))
 	end
 end
@@ -8213,14 +8215,14 @@ function NS.coverage()
 	if not driving() then return nil end
 	local to = other()
 	if NS.scouted then
-		if windowOpen == false then return ("Open Wuber's window on your scout %s, so it hears more drivers."):format(first(to)), AMBER end
+		if windowOpen == false then return (L["Open Wuber's window on your scout %s, so it hears more drivers."]):format(first(to)), AMBER end
 		local more = 0
 		for key in pairs(NS.scouted) do if not W.drivers[key] then more = more + 1 end end
-		return ("With your scout %s: %d more driver%s."):format(first(to), more, more == 1 and "" or "s"), GREEN
+		return (L["With your scout %s: %d more driver%s."]):format(first(to), more, more == 1 and "" or "s"), GREEN
 	end
-	local quiet = to and ("Your scout %s isn't answering."):format(first(to))
+	local quiet = to and (L["Your scout %s isn't answering."]):format(first(to))
 	if NS.partial() then
-		return ("Only some drivers: at least %d speak on channels you can't hear, so these figures can be off."):format(apart) .. (quiet and " " .. quiet or ""), AMBER
+		return (L["Only some drivers: at least %d speak on channels you can't hear, so these figures can be off."]):format(apart) .. (quiet and " " .. quiet or ""), AMBER
 	end
 	if quiet then return quiet, AMBER end
 	return nil
@@ -8314,7 +8316,7 @@ local function heard(text)
 	elseif p[3] == "rows" then for i = 4, #p do take(p[i]) end end
 	if not noticed then
 		noticed = true
-		NS.say("Your scout " .. first(other()) .. " is connected.")
+		NS.say(L["Your scout "] .. first(other()) .. L[" is connected."])
 	end
 end
 
@@ -8324,7 +8326,7 @@ local function tick()
 		wantedAt = nil
 		if NS.partial() and not noticed and not to and NS.model and NS.model.status == "OPEN" then
 			noticed = true
-			NS.say(NS.coverage() .. " Another character of yours can listen for you: /wuhud scout")
+			NS.say(NS.coverage() .. L[" Another character of yours can listen for you: /wuhud scout"])
 		end
 		if not to then return end
 		if heardAt and t - heardAt > K.SILENT then NS.scouted, heardAt, windowOpen = nil, nil, nil end
@@ -8365,31 +8367,31 @@ function NS.scoutStatus()
 	local to = other()
 	if not to then return "off." end
 	if driving() then
-		if NS.scouted then return to .. " is telling this character which drivers it hears" .. (windowOpen == false and ", but Wuber's window is closed there. Open it so it hears more." or ".") end
-		return to .. " isn't answering yet. Is it online, closed for riders, and set to this character?"
+		if NS.scouted then return to .. L[" is telling this character which drivers it hears"] .. (windowOpen == false and L[", but Wuber's window is closed there. Open it so it hears more."] or ".") end
+		return to .. L[" isn't answering yet. Is it online, closed for riders, and set to this character?"]
 	end
-	return wantedAt and ("telling " .. to .. " which drivers it hears here.") or ("ready. " .. to .. " hasn't asked yet: it does within a minute while it's open for riders.")
+	return wantedAt and (L["telling "] .. to .. L[" which drivers it hears here."]) or (L["ready. "] .. to .. L[" hasn't asked yet: it does within a minute while it's open for riders."])
 end
 function NS.scoutSet(name)
 	name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
-	local mine = tostring((W.Full and W.Me and W.Full(W.Me())) or "this one's name")
+	local mine = tostring((W.Full and W.Me and W.Full(W.Me())) or L["this one's name"])
 	if name == "" then
-		NS.say("Scout: " .. NS.scoutStatus())
-		if not other() then NS.say("/wuhud scout Name Surname, on both your driver and the character that listens for it. Keep that one logged in, not driving, with Wuber's window open. /wuhud scout off stops it.") end
+		NS.say(L["Scout: "] .. NS.scoutStatus())
+		if not other() then NS.say(L["/wuhud scout Name Surname, on both your driver and the character that listens for it. Keep that one logged in, not driving, with Wuber's window open. /wuhud scout off stops it."]) end
 		return
 	end
 	if name:lower() == "off" then
 		WuberHudDB.scout, wantedAt, sent = nil, nil, {}
 		forget()
-		return NS.say("Scout off on this character.")
+		return NS.say(L["Scout off on this character."])
 	end
 	local k = W.Key(name)
-	if not k or not name:find("%S+[%s%-]+%S+") or name:find("[~;|%c]") then return NS.say("That needs the full name, first name and surname.") end
-	if k == W.myKey then return NS.say("That's this character. Use the name of your other one.") end
+	if not k or not name:find("%S+[%s%-]+%S+") or name:find("[~;|%c]") then return NS.say(L["That needs the full name, first name and surname."]) end
+	if k == W.myKey then return NS.say(L["That's this character. Use the name of your other one."]) end
 	WuberHudDB.scout, wantedAt, sent, noticed, awayTill = name, nil, {}, false, -1000
 	forget()
-	NS.say("Scouting is set up with " .. name .. ". On that character, type: /wuhud scout " .. mine)
-	NS.say("Whichever of the two is driving gets the list. Keep the other one logged in, with Wuber's window open.")
+	NS.say(L["Scouting is set up with "] .. name .. L[". On that character, type: /wuhud scout "] .. mine)
+	NS.say(L["Whichever of the two is driving gets the list. Keep the other one logged in, with Wuber's window open."])
 	return true
 end
 
@@ -8539,8 +8541,8 @@ local function lower()
 	end
 	if not told then -- (once a session)
 		told = true
-		NS.say(("Low graphics: %d settings turned down%s, and at most %d frames a second here (%d while you're in another window). All back when Focus ends."):format(n,
-			no > 0 and (" (the game refused " .. no .. ")") or "", CAPS[1][3], CAPS[2][3]))
+		NS.say((L["Low graphics: %d settings turned down%s, and at most %d frames a second here (%d while you're in another window). All back when Focus ends."]):format(n,
+			no > 0 and (L[" (the game refused "] .. no .. ")") or "", CAPS[1][3], CAPS[2][3]))
 	end
 end
 local function afterCrash() -- at login: still as low as Focus makes it, and that isn't how you had it
@@ -8550,14 +8552,14 @@ local function afterCrash() -- at login: still as low as Focus makes it, and tha
 		local now = tonumber(getVar(name) or "")
 		if now and now > v + 0.001 then return end
 	end
-	if putBack(mine) then NS.say("Your graphics settings were still low from Focus, so they've been put back.") end
+	if putBack(mine) then NS.say(L["Your graphics settings were still low from Focus, so they've been put back."]) end
 end
 function NS.focusLow() return type(WuberHudDB) == "table" and WuberHudDB.focusLow == true end
 function NS.focusLowSet(want)
 	if want == nil then want = not NS.focusLow() end
 	WuberHudDB.focusLow = want or nil
 	if on and at >= 1 then if want then lower() else restore() end end
-	NS.say(want and "Low graphics in Focus: on. Your own settings come back when Focus ends." or "Low graphics in Focus: off.")
+	NS.say(want and L["Low graphics in Focus: on. Your own settings come back when Focus ends."] or L["Low graphics in Focus: off."])
 end
 
 local function paint()
@@ -8611,8 +8613,8 @@ function NS.focus(want, why)
 	if want == nil then want = not on end
 	if want == on then return end
 	if want then
-		if fighting() then return NS.say("Focus can't start in combat.") end
-		if not (NS.tabletOn and NS.tabletOn() and hud and hud:IsShown()) then return NS.say("Focus needs the tablet: open it first with /wuhud tablet.") end
+		if fighting() then return NS.say(L["Focus can't start in combat."]) end
+		if not (NS.tabletOn and NS.tabletOn() and hud and hud:IsShown()) then return NS.say(L["Focus needs the tablet: open it first with /wuhud tablet."]) end
 		if not shade then build() end
 		if not shade:IsShown() then base = UIParent:GetAlpha() or 1 end -- (not while it's still fading back)
 		on, look = true, LOOK
@@ -8622,10 +8624,10 @@ function NS.focus(want, why)
 	else
 		on, peek = false, false
 		restore()
-		if why then finish() NS.say("Focus is off: " .. why .. ".") end -- (by itself: at once, without the fade)
+		if why then finish() NS.say(L["Focus is off: "] .. why .. ".") end -- (by itself: at once, without the fade)
 	end
 end
-local WHY = { PLAYER_REGEN_DISABLED = "you're in combat", PLAYER_DEAD = "you died", READY_CHECK = "there's a ready check", LFG_PROPOSAL_SHOW = "your dungeon group is ready" }
+local WHY = { PLAYER_REGEN_DISABLED = L["you're in combat"], PLAYER_DEAD = L["you died"], READY_CHECK = L["there's a ready check"], LFG_PROPOSAL_SHOW = L["your dungeon group is ready"] }
 local ev = CreateFrame("Frame")
 for e in pairs(WHY) do pcall(ev.RegisterEvent, ev, e) end
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -8713,8 +8715,8 @@ end)()
 local BZ, SB, DOCK = 14, 26, 52                 -- the bezel, the status bar and the dock
 local M, TOP, BOT, GAPX, PANE_W = BZ + 10, BZ + SB + 6, 8 + DOCK + BZ, 10, 420
 local NOTE_FOR, NOTE_MAX, SHARD = 25, 6, 6265   -- s a notification stays; how many at once; the Soul Shard's item id
-local APPS = { { "map", "Map", "ms_pin" }, { "log", "Log", "note" }, { "chat", "Chats", "chat" }, { "traffic", "Traffic", "traffic" }, { "stats", "Stats", "stats" }, { "whatif", "What if", "coin" }, { "gifts", "Style", "gift" } }
-local TIERS = { { "Lit", { 1, 0.78, 0.35 } }, { "Glowing", { 1, 0.6, 0.2 } }, { "Blazing", { 1, 0.38, 0.18 } } }
+local APPS = { { "map", L["Map"], "ms_pin" }, { "log", L["Log"], "note" }, { "chat", L["Chats"], "chat" }, { "traffic", L["Traffic"], "traffic" }, { "stats", L["Stats"], "stats" }, { "whatif", L["What if"], "coin" }, { "gifts", L["Style"], "gift" } }
+local TIERS = { { L["Lit"], { 1, 0.78, 0.35 } }, { L["Glowing"], { 1, 0.6, 0.2 } }, { L["Blazing"], { 1, 0.38, 0.18 } } }
 local NOVA = { 1, 0.5, 0.95 }
 local ACCENT, MUTED = { 0.72, 0.58, 1 }, { 0.55, 0.53, 0.63 }
 local bezel, layingOut = nil, false
@@ -8854,7 +8856,7 @@ local function paint()
 	if tier > 0 then
 		local word, c = nil, NOVA
 		if TIERS[tier] then word, c = TIERS[tier][1], TIERS[tier][2]
-		else word = "Supernova " .. math.ceil((tonumber(glow.left) or 0) / 60) .. "m" end
+		else word = L["Supernova "] .. math.ceil((tonumber(glow.left) or 0) / 60) .. "m" end
 		fl:SetVertexColor(c[1], c[2], c[3], 1)
 		bezel.flameText:SetText(word)
 		bezel.flameText:SetTextColor(c[1], c[2], c[3])
@@ -9003,7 +9005,7 @@ local function drawAction(clock)
 		local beat = 0.5 + 0.5 * math.sin(clock * 6)
 		a.led:SetVertexColor(1, 0.25 + 0.15 * beat, 0.2, 1)
 		a.glow:SetVertexColor(1, 0.2, 0.15, 0.35 + 0.45 * beat)
-		a.head:SetText(kind == "alert" and "CHECK BEFORE YOU CLICK" or "YOUR TURN")
+		a.head:SetText(kind == "alert" and L["CHECK BEFORE YOU CLICK"] or L["YOUR TURN"])
 		a.head:SetTextColor(1, 0.4, 0.35)
 		a.what:SetText(title or "")
 		a.what:SetTextColor(1, 1, 1)
@@ -9012,7 +9014,7 @@ local function drawAction(clock)
 		local col = kind == "reach" and { 1, 0.42, 0.3 } or { 1, 0.75, 0.25 }
 		a.led:SetVertexColor(col[1], col[2], col[3], 1)
 		a.glow:SetVertexColor(col[1], col[2], col[3], 0.35)
-		a.head:SetText(kind == "reach" and "RIDERS MAY NOT SEE YOU" or "CHECK WUBER")
+		a.head:SetText(kind == "reach" and L["RIDERS MAY NOT SEE YOU"] or L["CHECK WUBER"])
 		a.head:SetTextColor(col[1], col[2], col[3])
 		a.what:SetText(title or "")
 		a.what:SetTextColor(1, 1, 1)
@@ -9020,7 +9022,7 @@ local function drawAction(clock)
 	elseif kind == "wait" then
 		a.led:SetVertexColor(C.a[1], C.a[2], C.a[3], 1)
 		a.glow:SetVertexColor(C.a[1], C.a[2], C.a[3], 0.25)
-		a.head:SetText("WORKING")
+		a.head:SetText(L["WORKING"])
 		a.head:SetTextColor(C.a[1], C.a[2], C.a[3])
 		a.what:SetText(title or "")
 		a.what:SetTextColor(0.8, 0.78, 0.86)
@@ -9028,9 +9030,9 @@ local function drawAction(clock)
 	else
 		a.led:SetVertexColor(0.3, 0.29, 0.36, 1)
 		a.glow:SetVertexColor(0, 0, 0, 0)
-		a.head:SetText("ALL CLEAR")
+		a.head:SetText(L["ALL CLEAR"])
 		a.head:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
-		a.what:SetText("Nothing for you to do")
+		a.what:SetText(L["Nothing for you to do"])
 		a.what:SetTextColor(0.42, 0.4, 0.5)
 		a.pill:SetColor({ 1, 1, 1 }, 0.03)
 	end
@@ -9069,7 +9071,7 @@ local function drawCast(clock)
 	bezel.fail:SetShown(ago < FAIL_FOR)
 	if ago < FAIL_FOR then bezel.fail:SetAlpha(0.5 * math.abs(math.sin(ago / FAIL_FOR * 2 * math.pi))) end
 	if ago < FAIL_SAY then
-		a.head:SetText("SUMMON FAILED")
+		a.head:SetText(L["SUMMON FAILED"])
 		a.head:SetTextColor(1, 0.4, 0.35)
 		if a.kind ~= "go" then
 			a.what:SetText(tostring(said.name or ""):gsub("%-.*$", "") .. "")
@@ -9087,7 +9089,7 @@ local function drawCast(clock)
 			frac = math.max(0, math.min(1, c.channel and left / all or (t - c.from) / all))
 		end
 		if a.kind == "idle" and ago >= FAIL_SAY then
-			a.head:SetText(c.channel and "CHANNELLING" or "CASTING")
+			a.head:SetText(c.channel and L["CHANNELLING"] or L["CASTING"])
 			a.head:SetTextColor(col[1], col[2], col[3])
 			a.what:SetText(c.name)
 			a.what:SetTextColor(0.8, 0.78, 0.86)
@@ -9159,10 +9161,10 @@ local function splashFrame()
 	f.logo:SetPoint("CENTER", 0, 34)
 	f.title = words(f, "title", "CENTER")
 	f.title:SetPoint("TOP", f.logo, "BOTTOM", 0, -6)
-	f.title:SetText("WUBER  HUD")
+	f.title:SetText(L["WUBER  HUD"])
 	f.sub = words(f, "caption", "CENTER", "medium")
 	f.sub:SetPoint("TOP", f.title, "BOTTOM", 0, -4)
-	f.sub:SetText("Your shift, behind the scenes")
+	f.sub:SetText(L["Your shift, behind the scenes"])
 	f.sub:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
 	f.track = f:CreateTexture(nil, "ARTWORK")
 	f.track:SetSize(160, 3)
@@ -9257,7 +9259,7 @@ local function build()
 	gear.tex = glyph(gear, "tb_gear", 15, MUTED)
 	gear.tex:SetPoint("CENTER", 0, 0)
 	gear:SetScript("OnClick", function() SlashCmdList["WUBERHUD"]("menu") end)
-	tip(gear, "Settings", "The Wuber HUD menu: looks, size, where things open, your solo price.")
+	tip(gear, L["Settings"], L["The Wuber HUD menu: looks, size, where things open, your solo price."])
 	gear:HookScript("OnEnter", function() gear.hover = true end)
 	gear:HookScript("OnLeave", function() gear.hover = false end)
 	b.gear = gear
@@ -9273,7 +9275,7 @@ local function build()
 	b.batFill:SetHeight(20)
 	b.batFill:SetPoint("LEFT", b.battery, "LEFT")
 	shardBox:EnableMouse(true)
-	tip(shardBox, "Soul Shards", "Your battery: the Soul Shards in your bags. Green from 10, amber from 4.")
+	tip(shardBox, L["Soul Shards"], L["Your battery: the Soul Shards in your bags. Green from 10, amber from 4."])
 	local live = CreateFrame("Frame", nil, screen)
 	live:SetSize(40, 18)
 	live:SetPoint("RIGHT", shardBox, "LEFT", -10, 0)
@@ -9281,17 +9283,17 @@ local function build()
 	b.liveDot:SetPoint("LEFT", 0, 0)
 	local lw = words(live, "caption", "LEFT")
 	lw:SetPoint("LEFT", b.liveDot, "RIGHT", 4, 0)
-	lw:SetText("LIVE")
+	lw:SetText(L["LIVE"])
 	lw:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
 	live:EnableMouse(true)
-	tip(live, "Live", "Reading Wuber on this character. The HUD only reads: it sends nothing on Wuber's network.")
+	tip(live, L["Live"], L["Reading Wuber on this character. The HUD only reads: it sends nothing on Wuber's network."])
 	b.flameText = words(screen, "caption", "RIGHT")
 	b.flameText:SetPoint("RIGHT", live, "LEFT", -10, 0)
 	b.flame = glyph(screen, "tb_flame", 16, TIERS[1][2])
 	b.flame:SetPoint("RIGHT", b.flameText, "LEFT", -3, 1)
 	local brand = words(screen, "caption", "CENTER")
 	brand:SetPoint("TOP", 0, -9)
-	brand:SetText("WUBER  HUD")
+	brand:SetText(L["WUBER  HUD"])
 	brand:SetTextColor(0.6, 0.52, 0.86)
 
 	-- the dock: icons over their names, lit under the mouse and purple when on; Compact on the right; the home bar under it
@@ -9336,19 +9338,19 @@ local function build()
 		btn:SetScript("OnClick", function() show(btn.id) end)
 		b.apps[i] = btn
 	end
-	local compact = dockButton(screen, 62, "tb_compact", "Compact")
+	local compact = dockButton(screen, 62, "tb_compact", L["Compact"])
 	compact:SetPoint("BOTTOMRIGHT", -14, 12)
 	compact:SetScript("OnClick", function() NS.setTablet(false) end)
 	compact:HookScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:SetText("Compact")
-		GameTooltip:AddLine("Back to the HUD on its own, with the map, log and chats beside it as you had them. Main window above the HUD comes back here.", 1, 1, 1, true)
+		GameTooltip:SetText(L["Compact"])
+		GameTooltip:AddLine(L["Back to the HUD on its own, with the map, log and chats beside it as you had them. Main window above the HUD comes back here."], 1, 1, 1, true)
 		GameTooltip:Show()
 	end)
 	compact:HookScript("OnLeave", function() GameTooltip:Hide() end)
 	b.compact = compact
 	-- (2.44.0) Focus, beside it. Its picture is drawn here: the four corners of a frame, and a dot
-	local focus = dockButton(screen, each, "tb_round", "Focus")
+	local focus = dockButton(screen, each, "tb_round", L["Focus"])
 	focus:SetPoint("RIGHT", compact, "LEFT", -2, 0)
 	focus.icon:Hide()
 	do
@@ -9379,10 +9381,10 @@ local function build()
 	end)
 	focus:HookScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:SetText(NS.focusOn() and "Focus is on" or "Focus")
-		GameTooltip:AddLine("Fades out everything but this tablet and Wuber's windows. Press it again to bring it all back, just as it was. Trades, mail, bags and pop-ups still show.", 1, 1, 1, true)
-		GameTooltip:AddLine("Low graphics in Focus: " .. (NS.focusLow() and "|cff5ce67aon|r" or "off") .. ". Right-click to change.", 1, 0.82, 0.3, true)
-		GameTooltip:AddLine("It ends by itself in combat. Buttons you can't see can still be clicked.", 0.7, 0.7, 0.7, true)
+		GameTooltip:SetText(NS.focusOn() and L["Focus is on"] or L["Focus"])
+		GameTooltip:AddLine(L["Fades out everything but this tablet and Wuber's windows. Press it again to bring it all back, just as it was. Trades, mail, bags and pop-ups still show."], 1, 1, 1, true)
+		GameTooltip:AddLine(L["Low graphics in Focus: "] .. (NS.focusLow() and "|cff5ce67aon|r" or "off") .. L[". Right-click to change."], 1, 0.82, 0.3, true)
+		GameTooltip:AddLine(L["It ends by itself in combat. Buttons you can't see can still be clicked."], 0.7, 0.7, 0.7, true)
 		GameTooltip:Show()
 	end)
 	focus:HookScript("OnLeave", function() GameTooltip:Hide() end)
@@ -9433,14 +9435,14 @@ local function build()
 	act.castBar:SetPoint("LEFT", act.castTrack, "LEFT")
 	act.castBar:Hide()
 	act:EnableMouse(true)
-	tip(act, "Action", "Red: Wuber's big button needs your click (summon, accept the trade, thank...). Press it in Wuber, on this window. Amber: Wuber or your crew is busy. The tablet only shows it: it never presses anything.")
+	tip(act, L["Action"], L["Red: Wuber's big button needs your click (summon, accept the trade, thank...). Press it in Wuber, on this window. Amber: Wuber or your crew is busy. The tablet only shows it: it never presses anything."])
 	act:HookScript("OnEnter", function() -- (2.25.0: what to do when riders may not see you)
 		local r = NS.reachNow and NS.reachNow()
 		if not r then return end
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine(r.line, 1, r.level == "bad" and 0.45 or 0.75, r.level == "bad" and 0.35 or 0.25, true)
 		if r.todo then GameTooltip:AddLine(r.todo, 1, 1, 1, true) end
-		GameTooltip:AddLine("Until it's fixed, riders mostly hear of you through other drivers, and Wuber offers them every driver heard first-hand before you.", 0.7, 0.7, 0.7, true)
+		GameTooltip:AddLine(L["Until it's fixed, riders mostly hear of you through other drivers, and Wuber offers them every driver heard first-hand before you."], 0.7, 0.7, 0.7, true)
 		GameTooltip:Show()
 	end)
 	b.action = act
@@ -9521,7 +9523,7 @@ ev:SetScript("OnEvent", function()
 	C_Timer.After(1, function() -- (after the HUD, its log and the chats; the map is built when it is first shown)
 		if not hud then return end
 		local ok, why = pcall(build)
-		if not ok then say("The tablet couldn't start: " .. tostring(why)) end
+		if not ok then say(L["The tablet couldn't start: "] .. tostring(why)) end
 	end)
 end)
 end)()
@@ -9540,113 +9542,113 @@ local function menuSync()
 	menu.look.set(NS.tabletOn and NS.tabletOn() and "tablet" or WuberHudDB.look or "dash")
 	menu.size.set(tonumber(WuberHudDB.scale) or 1)
 	local logOn = WuberHudDB.console ~= false
-	menu.log.t:SetText(logOn and "Log beside the HUD: ON" or "Log beside the HUD: OFF")
+	menu.log.t:SetText(logOn and L["Log beside the HUD: ON"] or L["Log beside the HUD: OFF"])
 	menu.log:SetOn(logOn)
 	menu.logSide.set(WuberHudDB.logSide or "auto")
 	menu.mapSide.set(WuberHudDB.mapSide or "auto")
 	menu.chatSide.set(WuberHudDB.chatSide or "auto")
 	if not menu.solo:HasFocus() then menu.solo:SetText(soloGold()) end
 	local hidden = icon and icon.store().hide
-	menu.icon.t:SetText(hidden and "Minimap icon: HIDDEN (click to show it)" or "Minimap icon: SHOWN (click to hide it)")
+	menu.icon.t:SetText(hidden and L["Minimap icon: HIDDEN (click to show it)"] or L["Minimap icon: SHOWN (click to hide it)"])
 	if NS.companionMenu then
-		menu.comp.t:SetText("Open the Companion menu (second screen, history)")
+		menu.comp.t:SetText(L["Open the Companion menu (second screen, history)"])
 		menu.comp:SetAlpha(1)
 	else
-		menu.comp.t:SetText("Companion not installed (second screen, history)")
+		menu.comp.t:SetText(L["Companion not installed (second screen, history)"])
 		menu.comp:SetAlpha(.45)
 	end
 end
 
 local function buildMenu()
-	local f = K.panel("WuberHudMenu", "Wuber HUD", "Unofficial dashboard for Wuber drivers", 300, 400)
+	local f = K.panel("WuberHudMenu", L["Wuber HUD"], L["Unofficial dashboard for Wuber drivers"], 300, 400)
 	menu = f
-	local L, WIDE, y = 14, 272, -54
+	local LEFT_, WIDE, y = 14, 272, -54
 	local function head(text)
 		local t = K.label(f, text, "GameFontNormalSmall")
-		t:SetPoint("TOPLEFT", L, y)
+		t:SetPoint("TOPLEFT", LEFT_, y)
 		y = y - 16
 	end
 	local function row(b, gap)
-		b:SetPoint("TOPLEFT", L, y)
+		b:SetPoint("TOPLEFT", LEFT_, y)
 		y = y - (gap or 26)
 	end
 
-	head("SHOW THE HUD")
+	head(L["SHOW THE HUD"])
 	f.mode = K.choice(f, {
-		{ "While driving", "auto", "Up while you're open for business, gone when you close. The usual." },
-		{ "Always", "on", "Up all the time on this character." },
-		{ "Never", "off", "Off on this character. It still counts your rides in the background." },
-	}, L, y, WIDE, function(v) slash(v) menuSync() end)
+		{ L["While driving"], "auto", L["Up while you're open for business, gone when you close. The usual."] },
+		{ L["Always"], "on", L["Up all the time on this character."] },
+		{ L["Never"], "off", L["Off on this character. It still counts your rides in the background."] },
+	}, LEFT_, y, WIDE, function(v) slash(v) menuSync() end)
 	y = y - 26
-	local now = K.button(f, "Show / hide it for now", WIDE, function() slash("") menuSync() end)
-	K.tip(now, "Show / hide for now", "Until you next open or close for business.")
+	local now = K.button(f, L["Show / hide it for now"], WIDE, function() slash("") menuSync() end)
+	K.tip(now, L["Show / hide for now"], L["Until you next open or close for business."])
 	row(now, 34)
 
-	head("LOOK")
+	head(L["LOOK"])
 	f.look = K.choice(f, {
-		{ "Dash", "dash", "The full one: gauge, lights, chart and the drivers here." },
-		{ "Glass", "glass", "Small and see-through." },
-		{ "Plain", "plain", "The classic one." },
-		{ "Tablet", "tablet", "The main window: the HUD and the map, log or chats in one screen, like a car's display. Compact in its bar goes back." },
-	}, L, y, WIDE, function(v) slash("look " .. v) menuSync() end)
+		{ L["Dash"], "dash", L["The full one: gauge, lights, chart and the drivers here."] },
+		{ L["Glass"], "glass", L["Small and see-through."] },
+		{ L["Plain"], "plain", L["The classic one."] },
+		{ L["Tablet"], "tablet", L["The main window: the HUD and the map, log or chats in one screen, like a car's display. Compact in its bar goes back."] },
+	}, LEFT_, y, WIDE, function(v) slash("look " .. v) menuSync() end)
 	y = y - 26
 	f.log = K.button(f, "", WIDE, function() slash("log") menuSync() end)
-	K.tip(f.log, "The log", "Drivers arriving and leaving, price changes and your riders, beside the HUD.")
+	K.tip(f.log, L["The log"], L["Drivers arriving and leaving, price changes and your riders, beside the HUD."])
 	row(f.log, 30)
 	local SIDES = {
-		{ "Auto", "auto", "Picks a side by where the HUD is on your screen." }, { "Left", "left" }, { "Right", "right" },
-		{ "Top", "top" }, { "Bottom", "bottom" },
+		{ L["Auto"], "auto", L["Picks a side by where the HUD is on your screen."] }, { L["Left"], "left" }, { L["Right"], "right" },
+		{ L["Top"], "top" }, { L["Bottom"], "bottom" },
 	}
-	head("WHERE THE LOG OPENS")
-	f.logSide = K.choice(f, SIDES, L, y, WIDE, function(v) slash("log side " .. v) menuSync() end)
+	head(L["WHERE THE LOG OPENS"])
+	f.logSide = K.choice(f, SIDES, LEFT_, y, WIDE, function(v) slash("log side " .. v) menuSync() end)
 	y = y - 30
-	head("WHERE THE MAP OPENS")
-	f.mapSide = K.choice(f, SIDES, L, y, WIDE, function(v) slash("radar side " .. v) menuSync() end)
+	head(L["WHERE THE MAP OPENS"])
+	f.mapSide = K.choice(f, SIDES, LEFT_, y, WIDE, function(v) slash("radar side " .. v) menuSync() end)
 	y = y - 30
-	head("WHERE THE CHATS OPEN")
-	f.chatSide = K.choice(f, SIDES, L, y, WIDE, function(v) slash("chat side " .. v) menuSync() end)
+	head(L["WHERE THE CHATS OPEN"])
+	f.chatSide = K.choice(f, SIDES, LEFT_, y, WIDE, function(v) slash("chat side " .. v) menuSync() end)
 	y = y - 34
 
-	head("SIZE (OR DRAG THE HUD'S CORNER)")
-	f.size = K.choice(f, { { "85%", 0.85 }, { "100%", 1 }, { "125%", 1.25 }, { "150%", 1.5 }, { "200%", 2 } }, L, y, WIDE,
+	head(L["SIZE (OR DRAG THE HUD'S CORNER)"])
+	f.size = K.choice(f, { { "85%", 0.85 }, { "100%", 1 }, { "125%", 1.25 }, { "150%", 1.5 }, { "200%", 2 } }, LEFT_, y, WIDE,
 		function(v) NS.setScale(v) menuSync() end)
 	y = y - 34
 
-	head("YOUR PRICE WHEN YOU'RE THE ONLY DRIVER HERE")
+	head(L["YOUR PRICE WHEN YOU'RE THE ONLY DRIVER HERE"])
 	f.solo = K.edit(f, 90)
-	f.solo:SetPoint("TOPLEFT", L, y)
+	f.solo:SetPoint("TOPLEFT", LEFT_, y)
 	local gold = K.label(f, "gold")
 	gold:SetPoint("LEFT", f.solo, "RIGHT", 6, 0)
-	local set = K.button(f, "Set", 70, function()
+	local set = K.button(f, L["Set"], 70, function()
 		local v = f.solo:GetText() or ""
 		local n = tonumber((v:gsub(",", ".")))
 		if n then
 			local copper = math.floor(n * 10000 + .5)
-			v = math.floor(copper / 10000) .. "g " .. math.floor(copper % 10000 / 100) .. "s"
+			v = math.floor(copper / 10000) .. L["g "] .. math.floor(copper % 10000 / 100) .. "s"
 		end
 		f.solo:ClearFocus()
 		slash("solo " .. v)
 		menuSync()
 	end)
-	set:SetPoint("TOPRIGHT", f, "TOPRIGHT", -L, y)
+	set:SetPoint("TOPRIGHT", f, "TOPRIGHT", -LEFT_, y)
 	f.solo:SetScript("OnEnterPressed", function() set:Click() end)
-	K.tip(set, "Solo price", "What the price button offers when no other driver is at your spot. Your price only changes when you click that button on the HUD.")
+	K.tip(set, L["Solo price"], L["What the price button offers when no other driver is at your spot. Your price only changes when you click that button on the HUD."])
 	y = y - 34
 
-	head("MORE")
-	row(K.button(f, "Put the HUD back where it started", WIDE, function() slash("reset") menuSync() end))
-	local rd = K.button(f, "Map: why rides come or don't", WIDE, function() slash("radar") end)
-	K.tip(rd, "Radar", "Opens under the HUD. The middle beats faster the better you do; the words say why it's busy, slow or quiet. /wuhud radar sound switches the coin off.")
+	head(L["MORE"])
+	row(K.button(f, L["Put the HUD back where it started"], WIDE, function() slash("reset") menuSync() end))
+	local rd = K.button(f, L["Map: why rides come or don't"], WIDE, function() slash("radar") end)
+	K.tip(rd, L["Radar"], L["Opens under the HUD. The middle beats faster the better you do; the words say why it's busy, slow or quiet. /wuhud radar sound switches the coin off."])
 	row(rd)
-	local dg = K.button(f, "Diagnose: the last hour, in chat", WIDE, function() slash("diag") end)
-	K.tip(dg, "Diagnose", "Your riders from asking to paid, riders lost, and how this side of Wuber's network is doing, with what to do about it.")
+	local dg = K.button(f, L["Diagnose: the last hour, in chat"], WIDE, function() slash("diag") end)
+	K.tip(dg, L["Diagnose"], L["Your riders from asking to paid, riders lost, and how this side of Wuber's network is doing, with what to do about it."])
 	row(dg)
 	f.icon = K.button(f, "", WIDE, function()
 		if not icon then return end
 		local s = icon.store()
 		s.hide = not s.hide or nil
 		icon.Sync()
-		if s.hide then say("Minimap icon hidden. /wuhud menu opens this menu; /wuhud icon brings the icon back.") end
+		if s.hide then say(L["Minimap icon hidden. /wuhud menu opens this menu; /wuhud icon brings the icon back."]) end
 		menuSync()
 	end)
 	row(f.icon)
@@ -9657,8 +9659,8 @@ local function buildMenu()
 	end)
 	row(f.comp, 34)
 
-	local foot = K.label(f, "Reads Wuber. Sends nothing on Wuber's network.\nNot made by the Wuber team.", "GameFontDisableSmall")
-	foot:SetPoint("TOPLEFT", L, y)
+	local foot = K.label(f, L["Reads Wuber. Sends nothing on Wuber's network.\nNot made by the Wuber team."], "GameFontDisableSmall")
+	foot:SetPoint("TOPLEFT", LEFT_, y)
 	foot:SetWidth(WIDE)
 	f:SetHeight(-y + 40)
 	f:SetScript("OnShow", menuSync)
@@ -9677,10 +9679,10 @@ local function buildIcon()
 			if button == "RightButton" then slash("") menuSync() else NS.hudMenu() end
 		end,
 		function(tt)
-			tt:AddLine("Wuber HUD", .35, .9, .45)
-			tt:AddLine("Left-click: the menu", 1, 1, 1)
-			tt:AddLine("Right-click: show / hide the HUD for now", 1, 1, 1)
-			tt:AddLine("Drag: move this icon round the minimap", .7, .7, .7)
+			tt:AddLine(L["Wuber HUD"], .35, .9, .45)
+			tt:AddLine(L["Left-click: the menu"], 1, 1, 1)
+			tt:AddLine(L["Right-click: show / hide the HUD for now"], 1, 1, 1)
+			tt:AddLine(L["Drag: move this icon round the minimap"], .7, .7, .7)
 		end)
 end
 
@@ -9786,22 +9788,22 @@ function NS.priceTip(m, tip)
 	for price, e in pairs(ev) do if e.s >= 600 then list[#list + 1] = { price, e } end end
 	table.sort(list, function(a, b) return a[1] < b[1] end)
 	if #list == 0 then
-		tip:AddLine("What each price gets you here: not measured yet. The HUD learns it as you drive at different prices (45 minutes at each).", 0.7, 0.7, 0.7, true)
+		tip:AddLine(L["What each price gets you here: not measured yet. The HUD learns it as you drive at different prices (45 minutes at each)."], 0.7, 0.7, 0.7, true)
 		tip:AddLine(" ")
 		return
 	end
-	tip:AddLine("What each price got you here (21 days)", 1, 0.82, 0)
+	tip:AddLine(L["What each price got you here (21 days)"], 1, 0.82, 0)
 	for _, row in ipairs(list) do
 		local e = row[2]
-		local left = NS.coins(row[1]) .. ("  (%dh %02dm open)"):format(math.floor(e.s / 3600), math.floor(e.s % 3600 / 60))
-		local right = e.r and (("%.1fx a fair share"):format(e.r) .. (e.ok and "" or ", still measuring")) or "-"
+		local left = NS.coins(row[1]) .. (L["  (%dh %02dm open)"]):format(math.floor(e.s / 3600), math.floor(e.s % 3600 / 60))
+		local right = e.r and ((L["%.1fx a fair share"]):format(e.r) .. (e.ok and "" or L[", still measuring"])) or "-"
 		local good = e.ok and e.r and e.r >= 1
 		tip:AddDoubleLine(left, right, 0.8, 0.8, 0.8, good and 0.4 or 1, good and 0.9 or (e.ok and 0.6 or 0.8), good and 0.45 or (e.ok and 0.4 or 0.8))
 	end
 	if m.evMatch then
-		tip:AddLine("Here the cheapest's price earned you more than a dearer one: the button sets it.", 0.4, 0.9, 0.45, true)
+		tip:AddLine(L["Here the cheapest's price earned you more than a dearer one: the button sets it."], 0.4, 0.9, 0.45, true)
 	elseif m.evOk then
-		tip:AddLine("The dearer price earned you as much or more here: the button sets it.", 0.4, 0.9, 0.45, true)
+		tip:AddLine(L["The dearer price earned you as much or more here: the button sets it."], 0.4, 0.9, 0.45, true)
 	end
 	tip:AddLine(" ")
 end
@@ -9837,16 +9839,16 @@ end
 local function goldWords(c)
 	c = tonumber(c) or 0
 	local g = c / 10000
-	if g >= 10 then return commas(g) .. " gold" end
+	if g >= 10 then return commas(g) .. L[" gold"] end
 	if g >= 1 then return ("%.1f gold"):format(g) end
-	return math.floor(c / 100 + 0.5) .. " silver"
+	return math.floor(c / 100 + 0.5) .. L[" silver"]
 end
 local function placeName(p) return p and tostring(W.PlaceLabel and W.PlaceLabel(p) or p) or nil end
 local function key(n) return n and W.Key and W.Key(n) or n end
 local function hoursText(sec)
 	local m = math.floor((sec or 0) / 60 + 0.5)
-	if m < 60 then return m .. " min" end
-	return ("%dh %02dm"):format(math.floor(m / 60), m % 60)
+	if m < 60 then return m .. L[" min"] end
+	return (L["%dh %02dm"]):format(math.floor(m / 60), m % 60)
 end
 
 ---------------------------------------------------------------------------
@@ -9977,7 +9979,7 @@ local function build(sum, s, demo)
 	local record = n >= 3 and rate > top and open >= 1800
 	local place, most = nil, 0
 	for p, sec in pairs(s.places or {}) do if sec > most then place, most = p, sec end end
-	place = place or placeName(NS.model and NS.model.place) or "your spot"
+	place = place or placeName(NS.model and NS.model.place) or L["your spot"]
 	local horde = (s.faction or (UnitFactionGroup and UnitFactionGroup("player"))) == "Horde"
 
 	-- the riders
@@ -10000,36 +10002,36 @@ local function build(sum, s, demo)
 	local unpaid = 0
 	for _ in pairs(s.unpaid or {}) do unpaid = unpaid + 1 end
 	local bestHour = tonumber(sum.bestHour)
-	local function hourName(h) return ((h % 12 == 0) and 12 or h % 12) .. (h < 12 and " am" or " pm") end
+	local function hourName(h) return ((h % 12 == 0) and 12 or h % 12) .. (h < 12 and L[" am"] or L[" pm"]) end
 
 	local screens = {}
 	local function add(t) screens[#screens + 1] = t end
 
 	-- 1. hello: the whole scene
 	add({ kind = "hello", mood = mood, cam = { 800, 640, 0.92 }, eyebrow = date("%A %d %B", start), big = hoursText(open),
-		lines = { "open in " .. place .. ".", mood == "great" and "What a shift. Let's look back." or mood == "slow" and "A quieter one. Here's how it went." or "Here's how your shift went." } })
+		lines = { L["open in "] .. place .. ".", mood == "great" and L["What a shift. Let's look back."] or mood == "slow" and L["A quieter one. Here's how it went."] or L["Here's how your shift went."] } })
 
 	-- 2. the riders pulled through the portal
-	add({ kind = "riders", mood = mood, cam = { 820, 760, 1.7 }, eyebrow = "This shift you summoned", count = rides, suffix = rides == 1 and " rider" or " riders",
-		star = bestHour and open >= 5400 and ("Best hour " .. hourName(bestHour) .. " to " .. hourName((bestHour + 1) % 24)) or nil,
-		lines = { "to " .. place .. (distinct > 0 and (": " .. distinct .. " different " .. (distinct == 1 and "person," or "people,")) or "."),
-			(not demo and distinct > 0 or demo) and (firsts > 0 and (firsts .. " of them for the first time.") or "all of them riders you'd had before.") or nil } })
+	add({ kind = "riders", mood = mood, cam = { 820, 760, 1.7 }, eyebrow = L["This shift you summoned"], count = rides, suffix = rides == 1 and L[" rider"] or L[" riders"],
+		star = bestHour and open >= 5400 and (L["Best hour "] .. hourName(bestHour) .. L[" to "] .. hourName((bestHour + 1) % 24)) or nil,
+		lines = { L["to "] .. place .. (distinct > 0 and (": " .. distinct .. L[" different "] .. (distinct == 1 and "person," or "people,")) or "."),
+			(not demo and distinct > 0 or demo) and (firsts > 0 and (firsts .. L[" of them for the first time."]) or L["all of them riders you'd had before."]) or nil } })
 
 	-- 3. the gag: the flights the gryphons (or wyverns) didn't get
-	add({ kind = "gag", mood = mood == "slow" and "good" or mood, cam = { 960, 420, 1.15 }, eyebrow = "That's", count = rides, suffix = rides == 1 and " flight" or " flights",
-		lines = { "the " .. (horde and "wyverns" or "gryphons") .. " didn't get.", horde and "Sorry, Wyv." or "Sorry, Gryph." } })
+	add({ kind = "gag", mood = mood == "slow" and "good" or mood, cam = { 960, 420, 1.15 }, eyebrow = L["That's"], count = rides, suffix = rides == 1 and L[" flight"] or L[" flights"],
+		lines = { L["the "] .. (horde and "wyverns" or "gryphons") .. L[" didn't get."], horde and L["Sorry, Wyv."] or L["Sorry, Gryph."] } })
 
 	-- 4. the riders: tips, regulars, BALLER, who didn't pay
 	local rows = {}
-	if tips > 0 then rows[#rows + 1] = { "Tipped you", tips, tips .. " · " .. goldWords(tipSum) } end
-	if back > 0 then rows[#rows + 1] = { "Came back", back, tostring(back) } end
-	if firsts > 0 then rows[#rows + 1] = { "First ride with you", firsts, tostring(firsts) } end
-	if ballers > 0 then rows[#rows + 1] = { "Went BALLER", ballers, ballers .. "x" } end
-	if unpaid > 0 then rows[#rows + 1] = { "Didn't pay", unpaid, tostring(unpaid), bad = true } end
+	if tips > 0 then rows[#rows + 1] = { L["Tipped you"], tips, tips .. " · " .. goldWords(tipSum) } end
+	if back > 0 then rows[#rows + 1] = { L["Came back"], back, tostring(back) } end
+	if firsts > 0 then rows[#rows + 1] = { L["First ride with you"], firsts, tostring(firsts) } end
+	if ballers > 0 then rows[#rows + 1] = { L["Went BALLER"], ballers, ballers .. "x" } end
+	if unpaid > 0 then rows[#rows + 1] = { L["Didn't pay"], unpaid, tostring(unpaid), bad = true } end
 	if #rows > 0 then
 		add({ kind = "thanks", mood = tips >= 3 and "great" or unpaid > tips and "slow" or "good", cam = { 820, 510, 0.95 }, top = true,
-			eyebrow = "Your riders", big = tips > 0 and (tips .. (tips == 1 and " tip" or " tips")) or (distinct .. (distinct == 1 and " rider" or " riders")),
-			lines = { bigTip > 0 and ("Biggest: " .. goldWords(bigTip) .. " from " .. (tostring(bigWho or "a rider"):gsub("%-.*$", "")) .. ".") or "Nobody tipped this time." },
+			eyebrow = L["Your riders"], big = tips > 0 and (tips .. (tips == 1 and L[" tip"] or L[" tips"])) or (distinct .. (distinct == 1 and L[" rider"] or L[" riders"])),
+			lines = { bigTip > 0 and (L["Biggest: "] .. goldWords(bigTip) .. L[" from "] .. (tostring(bigWho or L["a rider"]):gsub("%-.*$", "")) .. ".") or L["Nobody tipped this time."] },
 			rows = rows })
 	end
 
@@ -10056,22 +10058,22 @@ local function build(sum, s, demo)
 	if demo then gifts, giftWorth, picks = 4, 40000, { "Pissy", "Manna" } end
 	if gifts > 0 or #picks > 0 then
 		local grows = {}
-		if gifts > 0 then grows[#grows + 1] = { "Free rides given", gifts, tostring(gifts) } end
-		if giftWorth > 0 then grows[#grows + 1] = { "Kept in riders' pockets", gifts, goldWords(giftWorth) } end
-		if #picks > 0 then grows[#grows + 1] = { "Riders of the shift", #picks, table.concat(picks, ", ") } end
-		add({ kind = "thanks", mood = "great", cam = { 820, 510, 0.95 }, top = true, eyebrow = "Giving back",
-			big = gifts > 0 and (gifts .. (gifts == 1 and " free ride" or " free rides")) or "Thank-yous",
-			lines = { gifts > 0 and "Real players, travelling on you. That's what it's about." or ("Your next free rides go to " .. table.concat(picks, ", ") .. ".") },
+		if gifts > 0 then grows[#grows + 1] = { L["Free rides given"], gifts, tostring(gifts) } end
+		if giftWorth > 0 then grows[#grows + 1] = { L["Kept in riders' pockets"], gifts, goldWords(giftWorth) } end
+		if #picks > 0 then grows[#grows + 1] = { L["Riders of the shift"], #picks, table.concat(picks, ", ") } end
+		add({ kind = "thanks", mood = "great", cam = { 820, 510, 0.95 }, top = true, eyebrow = L["Giving back"],
+			big = gifts > 0 and (gifts .. (gifts == 1 and L[" free ride"] or L[" free rides"])) or L["Thank-yous"],
+			lines = { gifts > 0 and L["Real players, travelling on you. That's what it's about."] or (L["Your next free rides go to "] .. table.concat(picks, ", ") .. ".") },
 			rows = grows })
 	end
 
 	-- 5. the gold
 	local vs = avg and (rate / avg - 1) or nil
-	add({ kind = "gold", mood = record and "great" or mood, cam = { 820, 800, 1.3 }, eyebrow = "Your riders paid you", count = goldOf(copper), suffix = " gold",
-		star = record and "Your best gold an hour yet" or nil, confetti = record,
-		lines = { goldWords(rate) .. " an hour" .. (vs and (vs >= 0.05 and (", " .. math.floor(vs * 100 + 0.5) .. "% above your usual.")
-			or vs <= -0.05 and (", " .. math.floor(-vs * 100 + 0.5) .. "% under your usual.") or ", right on your usual.") or "."),
-			crewRides > 0 and ("Your crew: " .. crewRides .. " rides, " .. goldWords(crewCopper) .. ".") or nil } })
+	add({ kind = "gold", mood = record and "great" or mood, cam = { 820, 800, 1.3 }, eyebrow = L["Your riders paid you"], count = goldOf(copper), suffix = L[" gold"],
+		star = record and L["Your best gold an hour yet"] or nil, confetti = record,
+		lines = { goldWords(rate) .. L[" an hour"] .. (vs and (vs >= 0.05 and (", " .. math.floor(vs * 100 + 0.5) .. L["% above your usual."])
+			or vs <= -0.05 and (", " .. math.floor(-vs * 100 + 0.5) .. L["% under your usual."]) or L[", right on your usual."]) or "."),
+			crewRides > 0 and (L["Your crew: "] .. crewRides .. L[" rides, "] .. goldWords(crewCopper) .. ".") or nil } })
 
 	-- 6. the price
 	local lost, under, extra, overSec = 0, 0, 0, s.above or 0
@@ -10087,22 +10089,22 @@ local function build(sum, s, demo)
 	local onTop = (s.atTop or 0) / math.max(1, s.open or open)
 	if demo then lost, under, extra, onTop, overSec = s.dLost or 0, s.dUnder or 0, s.dExtra or 0, s.dTop or 0, 0 end
 	if lost >= 10000 or overSec >= 900 or onTop > 0.05 then
-		local sc = { kind = "price", cam = { 700, 720, 1.1 }, eyebrow = "Your price" }
+		local sc = { kind = "price", cam = { 700, 720, 1.1 }, eyebrow = L["Your price"] }
 		if lost >= 10000 then
 			local won = extra >= 1 and math.floor(extra + 0.5) or 0
 			local net = won * avgFare - lost
-			sc.mood, sc.count, sc.suffix, sc.prefix = net >= 0 and "good" or "slow", goldOf(lost), " gold", "~"
-			sc.lines = { "more at the dearer price that earned you more here.",
-				won > 0 and ("Your lower price won ~" .. won .. " extra rides, so it " .. (net >= 0 and "gained" or "cost") .. " ~" .. goldWords(math.abs(net)) .. " overall.")
-					or "It said you'd have had the same rides." }
-			sc.rows = { { "What you earned", copper, goldWords(copper) }, { "At the suggested price", copper + lost, "~" .. goldWords(copper + lost), good = true } }
+			sc.mood, sc.count, sc.suffix, sc.prefix = net >= 0 and "good" or "slow", goldOf(lost), L[" gold"], "~"
+			sc.lines = { L["more at the dearer price that earned you more here."],
+				won > 0 and (L["Your lower price won ~"] .. won .. L[" extra rides, so it "] .. (net >= 0 and "gained" or "cost") .. " ~" .. goldWords(math.abs(net)) .. L[" overall."])
+					or L["It said you'd have had the same rides."] }
+			sc.rows = { { L["What you earned"], copper, goldWords(copper) }, { L["At the suggested price"], copper + lost, "~" .. goldWords(copper + lost), good = true } }
 		elseif overSec >= 900 and extra <= -1 then
 			local miss = math.floor(-extra + 0.5)
-			sc.mood, sc.count, sc.suffix, sc.prefix = "slow", miss, miss == 1 and " ride" or " rides", "~"
-			sc.lines = { "missed while above the top price,", "about " .. goldWords(miss * avgFare) .. " left with other drivers." }
+			sc.mood, sc.count, sc.suffix, sc.prefix = "slow", miss, miss == 1 and L[" ride"] or L[" rides"], "~"
+			sc.lines = { L["missed while above the top price,"], L["about "] .. goldWords(miss * avgFare) .. L[" left with other drivers."] }
 		else
 			sc.mood, sc.big = "great", math.floor(onTop * 100 + 0.5) .. "%"
-			sc.lines = { "of your shift at the top price:", "the most riders would still share." }
+			sc.lines = { L["of your shift at the top price:"], L["the most riders would still share."] }
 		end
 		add(sc)
 	end
@@ -10118,32 +10120,32 @@ local function build(sum, s, demo)
 		for i = 1, math.min(4, #better) do isles[i] = { placeName(better[i].place), "~" .. goldWords(better[i].each) .. "/h", better[i].each > rate * 1.1 } end
 		local b = better[1]
 		local gain = (b.each - rate) * hours
-		local sc = { kind = "isles", cam = { 800, 700, 1.0 }, eyebrow = "Your place", isles = isles, here = { place, goldWords(rate) .. "/h" } }
+		local sc = { kind = "isles", cam = { 800, 700, 1.0 }, eyebrow = L["Your place"], isles = isles, here = { place, goldWords(rate) .. "/h" } }
 		if gain >= 20000 and b.each > rate * 1.1 then
-			sc.mood, sc.count, sc.suffix, sc.prefix = "good", goldOf(gain), " gold", "~"
-			sc.lines = { "more at " .. placeName(b.place) .. ", from the traffic", "the HUD saw there. Worth a look next shift." }
+			sc.mood, sc.count, sc.suffix, sc.prefix = "good", goldOf(gain), L[" gold"], "~"
+			sc.lines = { L["more at "] .. placeName(b.place) .. L[", from the traffic"], L["the HUD saw there. Worth a look next shift."] }
 		else
 			sc.mood, sc.big = "great", place
-			sc.lines = { "was the place to be: no place the", "HUD watched paid more an hour." }
+			sc.lines = { L["was the place to be: no place the"], L["HUD watched paid more an hour."] }
 		end
 		add(sc)
 	end
 
 	-- 8. the title
 	local title, why
-	if record then title, why = "Record Breaker", "Your best gold an hour yet"
-	elseif gifts >= 5 then title, why = "Community Hero", gifts .. " free rides given" -- (2.33.0)
-	elseif tips >= 5 then title, why = "Tip Magnet", tips .. " riders tipped you"
-	elseif back >= 5 and back >= firsts then title, why = "Regulars' Favourite", back .. " riders came back to you"
-	elseif firsts >= 10 then title, why = "Crowd Puller", firsts .. " riders tried you for the first time"
-	elseif rides / hours >= 12 then title, why = "Rush Hour Hero", ("%.0f rides an hour"):format(rides / hours)
-	elseif bestHour and (bestHour >= 22 or bestHour < 5) then title, why = "Night Owl", "Your best hour was after dark"
-	elseif onTop >= 0.7 then title, why = "Price Master", math.floor(onTop * 100 + 0.5) .. "% of your shift at the top price"
-	elseif mood == "great" then title, why = "Portal Pro", rides .. " riders summoned"
-	elseif mood == "slow" then title, why = "Calm Keeper", "Every portal counts"
-	else title, why = "Steady Summoner", rides .. " riders summoned" end
+	if record then title, why = L["Record Breaker"], L["Your best gold an hour yet"]
+	elseif gifts >= 5 then title, why = L["Community Hero"], gifts .. L[" free rides given"] -- (2.33.0)
+	elseif tips >= 5 then title, why = L["Tip Magnet"], tips .. L[" riders tipped you"]
+	elseif back >= 5 and back >= firsts then title, why = L["Regulars' Favourite"], back .. L[" riders came back to you"]
+	elseif firsts >= 10 then title, why = L["Crowd Puller"], firsts .. L[" riders tried you for the first time"]
+	elseif rides / hours >= 12 then title, why = L["Rush Hour Hero"], (L["%.0f rides an hour"]):format(rides / hours)
+	elseif bestHour and (bestHour >= 22 or bestHour < 5) then title, why = L["Night Owl"], L["Your best hour was after dark"]
+	elseif onTop >= 0.7 then title, why = L["Price Master"], math.floor(onTop * 100 + 0.5) .. L["% of your shift at the top price"]
+	elseif mood == "great" then title, why = L["Portal Pro"], rides .. L[" riders summoned"]
+	elseif mood == "slow" then title, why = L["Calm Keeper"], L["Every portal counts"]
+	else title, why = L["Steady Summoner"], rides .. L[" riders summoned"] end
 	add({ kind = "finale", mood = mood, cam = { 330, 690, 1.55 }, final = true, title = title, why = why, confetti = mood == "great",
-		lines = { goldWords(copper) .. "  ·  " .. rides .. " rides" .. (tips > 0 and ("  ·  " .. tips .. (tips == 1 and " tip" or " tips")) or "") .. (gifts > 0 and ("  ·  " .. gifts .. " free") or "") } })
+		lines = { goldWords(copper) .. "  ·  " .. rides .. L[" rides"] .. (tips > 0 and ("  ·  " .. tips .. (tips == 1 and L[" tip"] or L[" tips"])) or "") .. (gifts > 0 and ("  ·  " .. gifts .. L[" free"]) or "") } })
 
 	return { at = time(), mood = mood, screens = screens, copper = copper, rides = rides, open = open, rate = rate, place = place, horde = horde, v = 2 }
 end
@@ -10396,7 +10398,7 @@ local function make()
 	-- the chrome: a title, sound and close, the progress rail on the left (as Tesla's)
 	f.head = fs(ui, 15, "CENTER", "")
 	f.head:SetPoint("TOP", 0, -24)
-	f.head:SetText("Your shift")
+	f.head:SetText(L["Your shift"])
 	local function chip(x, label, fn, w)
 		local b = CreateFrame("Button", nil, ui)
 		b:SetSize(w or 32, 32)
@@ -10469,8 +10471,8 @@ local function make()
 		b:Hide()
 		return b
 	end
-	f.again = pill("Watch again", 70, true, function() NS.storyGo(1) end)
-	f.done = pill("Done", 24, false, stop)
+	f.again = pill(L["Watch again"], 70, true, function() NS.storyGo(1) end)
+	f.done = pill(L["Done"], 24, false, stop)
 
 	f:SetScript("OnHide", function()
 		musicStop()
@@ -10482,7 +10484,7 @@ end
 function NS.storyMuteLabel()
 	if not frame then return end
 	local off = db() and db().storyMusic == false
-	frame.mute.t:SetText(off and "|cff999999Muted|r" or "Music")
+	frame.mute.t:SetText(off and L["|cff999999Muted|r"] or L["Music"])
 end
 
 local function camNow()
@@ -10562,7 +10564,7 @@ function NS.storyGo(i)
 		end
 	end
 	f.me:SetShown(sc.kind == "isles")
-	if sc.kind == "isles" and sc.here then f.me.name:SetText(sc.here[1] .. " (you)") f.me.val:SetText(sc.here[2]) end
+	if sc.kind == "isles" and sc.here then f.me.name:SetText(sc.here[1] .. L[" (you)"]) f.me.val:SetText(sc.here[2]) end
 	-- the finale
 	f.title:SetText(sc.title or "")
 	f.why:SetText(sc.why or "")
@@ -10772,7 +10774,7 @@ function NS.storyTick(dt)
 		f.sum:ClearAllPoints()
 		f.sum:SetPoint("TOP", f.why, "BOTTOM", 0, -8)
 		if reveal < 0 then
-			f.title:SetText("This shift you're a...")
+			f.title:SetText(L["This shift you're a..."])
 			f.title:SetFont(FONT, 22, "")
 			f.title:SetAlpha(ease(t0 / 0.8))
 			f.why:SetAlpha(0) f.sum:SetAlpha(0)
@@ -10820,9 +10822,9 @@ function NS.storyTick(dt)
 end
 
 local function play(s)
-	if not s or type(s.screens) ~= "table" or #s.screens == 0 then return NS.say("No shift story yet: one is made when you stop driving after a ride.") end
-	if not s.v then return NS.say("That shift story was made by an older version; your next shift makes a new one. /wuhud story demo shows the new look.") end
-	if InCombatLockdown and InCombatLockdown() then return NS.say("The shift story waits until you're out of the fight.") end
+	if not s or type(s.screens) ~= "table" or #s.screens == 0 then return NS.say(L["No shift story yet: one is made when you stop driving after a ride."]) end
+	if not s.v then return NS.say(L["That shift story was made by an older version; your next shift makes a new one. /wuhud story demo shows the new look."]) end
+	if InCombatLockdown and InCombatLockdown() then return NS.say(L["The shift story waits until you're out of the fight."]) end
 	if not frame then make() end
 	story = s
 	idx, camFrom = nil, nil
@@ -10875,7 +10877,7 @@ local function ended(sum)
 	d.shifts[#d.shifts + 1] = { at = st.at, copper = st.copper, rides = st.rides, open = st.open, rate = st.rate, place = st.place }
 	while #d.shifts > KEEP_SHIFTS do table.remove(d.shifts, 1) end
 	if d.storyAuto == false then
-		NS.say("Your shift story is ready: /wuhud story")
+		NS.say(L["Your shift story is ready: /wuhud story"])
 		return
 	end
 	pending, waited, look = st, 0, 0
@@ -10912,10 +10914,10 @@ function NS.story(arg)
 	local d = db()
 	if not d then return end
 	if arg == "demo" then return play(demo()) end
-	if arg == "off" then d.storyAuto = false return NS.say("The shift story won't pop up; /wuhud story plays the last one.") end
-	if arg == "on" then d.storyAuto = nil return NS.say("The shift story pops up when you stop driving.") end
-	if arg == "music off" then d.storyMusic = false return NS.say("The shift story plays without music.") end
-	if arg == "music on" then d.storyMusic = nil return NS.say("The shift story plays the game's music.") end
+	if arg == "off" then d.storyAuto = false return NS.say(L["The shift story won't pop up; /wuhud story plays the last one."]) end
+	if arg == "on" then d.storyAuto = nil return NS.say(L["The shift story pops up when you stop driving."]) end
+	if arg == "music off" then d.storyMusic = false return NS.say(L["The shift story plays without music."]) end
+	if arg == "music on" then d.storyMusic = nil return NS.say(L["The shift story plays the game's music."]) end
 	play(d.lastStory)
 end
 end)()
@@ -10929,7 +10931,7 @@ SlashCmdList["WUBERHUD"] = function(msg)
 	if arg == "story" then return NS.story(rest) end
 	if arg == "debug" then
 		if rest:lower():find("^drivers") then return NS.debugDrivers() end
-		return NS.say("/wuhud debug drivers: how many drivers Wuber knows of here, and how it heard of them.")
+		return NS.say(L["/wuhud debug drivers: how many drivers Wuber knows of here, and how it heard of them."])
 	end
 	if arg == "share" then return NS.giftShare(rest) end
 	if arg == "scout" then return NS.scoutSet(rest) end
@@ -10939,35 +10941,35 @@ SlashCmdList["WUBERHUD"] = function(msg)
 	end
 	if arg == "companion" then
 		if NS.companionMenu then return NS.companionMenu(true) end
-		return say("The Wuber HUD Companion add-on isn't installed.")
+		return say(L["The Wuber HUD Companion add-on isn't installed."])
 	end
 	if arg:match("^size") then
 		local n = tonumber(arg:match("^size%s+(%d+)"))
 		if n then
 			local v = setScale(n / 100)
-			say(("Size %d%%."):format(math.floor(v * 100 + 0.5)))
+			say((L["Size %d%%."]):format(math.floor(v * 100 + 0.5)))
 			menuSync()
 		else
-			say(("Size %d%%. /wuhud size 150 makes it half as big again (70 to 200); or drag its bottom-right corner."):format(math.floor(hud:GetScale() * 100 + 0.5)))
+			say((L["Size %d%%. /wuhud size 150 makes it half as big again (70 to 200); or drag its bottom-right corner."]):format(math.floor(hud:GetScale() * 100 + 0.5)))
 		end
 		return
 	end
 	if arg == "compicon" then
 		if NS.companionIcon then return NS.companionIcon() end
-		return say("The Wuber HUD Companion add-on isn't installed.")
+		return say(L["The Wuber HUD Companion add-on isn't installed."])
 	end
 	if arg == "icon" or arg == "minimap" then
 		if icon then
 			local s = icon.store()
 			s.hide = not s.hide or nil
 			icon.Sync()
-			say(s.hide and "Minimap icon hidden. /wuhud icon brings it back." or "Minimap icon shown.")
+			say(s.hide and L["Minimap icon hidden. /wuhud icon brings it back."] or L["Minimap icon shown."])
 			menuSync()
 		end
 		return
 	end
 	if (arg == "send" or arg == "watch" or arg == "demo" or arg == "calm" or arg == "ping") and not NS.pair then
-		return say("That's part of the Wuber HUD Companion add-on (the view on your other account). Install it beside Wuber HUD.")
+		return say(L["That's part of the Wuber HUD Companion add-on (the view on your other account). Install it beside Wuber HUD."])
 	end
 	if arg == "send" or arg == "watch" then
 		NS.pair(arg, rest)
@@ -10977,7 +10979,7 @@ SlashCmdList["WUBERHUD"] = function(msg)
 	if arg == "acts" then
 		local ok, place, n = false, nil, 0
 		if NS.trafficActs then ok, place, n = NS.trafficActs() end
-		say(ok and ("Playing all %d arrivals on %s's pad, one after another (open Traffic to watch)."):format(n, place) or "Open the Traffic app first.")
+		say(ok and (L["Playing all %d arrivals on %s's pad, one after another (open Traffic to watch)."]):format(n, place) or L["Open the Traffic app first."])
 		return
 	end
 	if arg == "solo" then
@@ -10986,15 +10988,15 @@ SlashCmdList["WUBERHUD"] = function(msg)
 			WuberHudDB.solo = math.max(MIN_PRICE, math.min(RIDER_LIMIT, copper))
 			refresh()
 		end
-		say("With no other driver here, the button offers " .. words(tonumber(WuberHudDB.solo) or 30000) .. "." .. (copper and "" or " To change it: /wuhud solo 3g"))
+		say(L["With no other driver here, the button offers "] .. words(tonumber(WuberHudDB.solo) or 30000) .. "." .. (copper and "" or L[" To change it: /wuhud solo 3g"]))
 		return
 	end
 	if arg == "step" then
 		local r = rest:lower()
 		if r == "exact" then WuberHudDB.step = "exact" elseif r ~= "" then WuberHudDB.step = nil end
 		refresh()
-		return say(WuberHudDB.step == "exact" and "The price button offers the exact top safe price (like 1g 5s). /wuhud step 25 for round steps."
-			or "The price button offers round 25 silver steps (like 1g), rounding down so you still share. /wuhud step exact for the exact price.")
+		return say(WuberHudDB.step == "exact" and L["The price button offers the exact top safe price (like 1g 5s). /wuhud step 25 for round steps."]
+			or L["The price button offers round 25 silver steps (like 1g), rounding down so you still share. /wuhud step exact for the exact price."])
 	end
 	if arg == "chat" and not rest:lower():find("^side") then return NS.toggleChat and NS.toggleChat() end
 	if (arg == "log" or arg == "radar" or arg == "map" or arg == "chat") and rest:lower():find("^side") then
@@ -11007,19 +11009,19 @@ SlashCmdList["WUBERHUD"] = function(msg)
 		end
 		if NS.chatPlace then NS.chatPlace() end
 		local what = arg == "log" and "log" or arg == "chat" and "chat" or "map"
-		return say(("The %s opens %s. /wuhud %s side left, right, top, bottom or auto."):format(what,
-			WuberHudDB[key] and ("on the " .. WuberHudDB[key]) or "on whichever side fits", what == "map" and "radar" or what))
+		return say((L["The %s opens %s. /wuhud %s side left, right, top, bottom or auto."]):format(what,
+			WuberHudDB[key] and (L["on the "] .. WuberHudDB[key]) or L["on whichever side fits"], what == "map" and "radar" or what))
 	end
 	if arg == "map" then arg = "radar" end
 	if arg == "radar" and rest:lower() ~= "sound" then return NS.toggleRadar() end
 	if arg == "radar" then
 		WuberHudDB.radarSound = WuberHudDB.radarSound == false and nil or false
-		return say(WuberHudDB.radarSound == false and "Radar coin sound off." or "Radar coin sound on.")
+		return say(WuberHudDB.radarSound == false and L["Radar coin sound off."] or L["Radar coin sound on."])
 	end
 	if arg:match("^diag") then return NS.diag(arg:match("^diag%s+(%d+)")) end
 	if arg == "history" then
 		if NS.history then return NS.history(rest) end
-		return say("The history is part of the Wuber HUD Companion add-on.")
+		return say(L["The history is part of the Wuber HUD Companion add-on."])
 	end
 	if arg == "demo" then return NS.fun.demo() end
 	if arg == "calm" then return NS.fun.calm() end
@@ -11036,7 +11038,7 @@ SlashCmdList["WUBERHUD"] = function(msg)
 		rest = rest:lower()
 		if rest == "dash" and WuberHudDB.tablet and NS.setTablet then return NS.setTablet(false) end
 		if rest ~= "dash" and rest ~= "glass" and rest ~= "plain" then
-			say("Looks: /wuhud look dash (the full one), glass (small, see-through), plain (the old one) or tablet (the main window).")
+			say(L["Looks: /wuhud look dash (the full one), glass (small, see-through), plain (the old one) or tablet (the main window)."])
 		else
 			NS.setLook(rest)
 		end
@@ -11056,7 +11058,7 @@ SlashCmdList["WUBERHUD"] = function(msg)
 		NS.placeLog(hud)
 		if NS.reset then NS.reset() end
 	else
-		say("/wuhud menu: the settings menu (or click the icon on your minimap). /wuhud shows or hides it for now. /wuhud auto: only while driving. /wuhud on: always. /wuhud off: never. /wuhud chat: your whispers beside it. /wuhud log: the log beside it (/wuhud log side right, left, top, bottom or auto; /wuhud radar side ... for the map). /wuhud solo 3g: the price for when you are the only driver. /wuhud focus: only the tablet and Wuber on screen, and back (/wuhud focus graphics: with low graphics meanwhile, or not). /wuhud share Name Surname: one free ride count with your other summoner. /wuhud scout Name Surname: let another character of yours listen for drivers too. /wuhud step exact or 25: the price button's exact price, or round 25 silver steps. /wuhud look dash, glass or plain: how it looks. /wuhud tablet: the main window (HUD plus map, log and chats in one). /wuhud story: your last shift story again (demo, off, on, music off). /wuhud size 150: bigger (70 to 200). /wuhud reset: back to its first place and size." .. (NS.pair and " With the Companion: /wuhud send Name Surname on the driver, /wuhud watch Name Surname on the other; /wuhud history, /wuhud demo, /wuhud calm and /wuhud ping (the sound when your summoner needs a click) there; /wuhud companion opens its menu." or " The view on another account and the history are in the Wuber HUD Companion add-on."))
+		say(L["/wuhud menu: the settings menu (or click the icon on your minimap). /wuhud shows or hides it for now. /wuhud auto: only while driving. /wuhud on: always. /wuhud off: never. /wuhud chat: your whispers beside it. /wuhud log: the log beside it (/wuhud log side right, left, top, bottom or auto; /wuhud radar side ... for the map). /wuhud solo 3g: the price for when you are the only driver. /wuhud focus: only the tablet and Wuber on screen, and back (/wuhud focus graphics: with low graphics meanwhile, or not). /wuhud share Name Surname: one free ride count with your other summoner. /wuhud scout Name Surname: let another character of yours listen for drivers too. /wuhud step exact or 25: the price button's exact price, or round 25 silver steps. /wuhud look dash, glass or plain: how it looks. /wuhud tablet: the main window (HUD plus map, log and chats in one). /wuhud story: your last shift story again (demo, off, on, music off). /wuhud size 150: bigger (70 to 200). /wuhud reset: back to its first place and size."] .. (NS.pair and L[" With the Companion: /wuhud send Name Surname on the driver, /wuhud watch Name Surname on the other; /wuhud history, /wuhud demo, /wuhud calm and /wuhud ping (the sound when your summoner needs a click) there; /wuhud companion opens its menu."] or L[" The view on another account and the history are in the Wuber HUD Companion add-on."]))
 		return
 	end
 	refresh()
@@ -11074,7 +11076,7 @@ boot:SetScript("OnEvent", function()
 	if NS.start then NS.start() end
 	if not WuberHudDB.menuHint then
 		WuberHudDB.menuHint = true
-		C_Timer.After(8, function() say("Settings by clicking: the Wuber HUD icon on your minimap, or /wuhud menu.") end)
+		C_Timer.After(8, function() say(L["Settings by clicking: the Wuber HUD icon on your minimap, or /wuhud menu."]) end)
 	end
 	C_Timer.After(1, function() -- (Wuber's own login work first)
 		refresh()

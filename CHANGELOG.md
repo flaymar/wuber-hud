@@ -1,5 +1,13 @@
 # Changelog
 
+## Wuber HUD 2.49.1 (not on CurseForge yet)
+
+- Ready for translations. Nothing looks or works differently
+
+## Wuber HUD Companion 1.2.2 (not on CurseForge yet)
+
+- Ready for translations, together with Wuber HUD 2.49.1
+
 ## Wuber HUD 2.49.0 (not on CurseForge yet)
 
 - The list of drivers scrolls with the mouse wheel, so you can see everyone instead of "+12 more"

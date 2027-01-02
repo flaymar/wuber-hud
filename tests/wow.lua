@@ -46,7 +46,8 @@ local function frames(window)
 end
 
 -- A window: one character with the HUD. db: its saved data. Fields: say (what it printed), model, NS, W, db
-function M.window(name, db)
+-- words: a made-up translation, to see that nothing goes by the English text
+function M.window(name, db, words)
 	local w = { name = name, db = db or {}, frames = {}, timers = {}, say = {}, listens = {} }
 	local env = setmetatable({}, { __index = _G })
 	w.env, env._G = env, env
@@ -115,7 +116,10 @@ function M.window(name, db)
 	setmetatable(env, { __index = function(_, k) return _G[k] end })
 	local chunk
 	if setfenv then chunk = assert(loadfile(FILE)) setfenv(chunk, env) else chunk = assert(loadfile(FILE, "t", env)) end
-	chunk("WuberHud", {})
+	local P = {}
+	assert(loadfile((FILE:gsub("WuberHud%.lua$", "Locale.lua"))))("WuberHud", P)
+	if words then P.L = setmetatable({}, { __index = function(_, text) return words(text) end }) end
+	chunk("WuberHud", P)
 	w.NS = env.WuberHudAPI
 	M.windows[#M.windows + 1] = w
 	M.event(w, "PLAYER_LOGIN")

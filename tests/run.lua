@@ -14,6 +14,6 @@ local function test(name, fn)
 	if not good then failed[#failed + 1] = name .. ": stopped: " .. err end
 	for _, e in ipairs(M.errors) do failed[#failed + 1] = name .. ": error in the add-on: " .. e end
 end
-for _, file in ipairs({ "price", "rides", "whisper", "drivers", "scout", "honest", "lists" }) do assert(loadfile(here .. file .. ".lua"))(M, test, ok, eq) end
+for _, file in ipairs({ "price", "rides", "whisper", "drivers", "scout", "honest", "lists", "words" }) do assert(loadfile(here .. file .. ".lua"))(M, test, ok, eq) end
 if #failed > 0 then print(#failed .. " failed, " .. passed .. " passed\n" .. table.concat(failed, "\n")) os.exit(1) end
 print(passed .. " tests passed")

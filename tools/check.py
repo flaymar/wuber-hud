@@ -159,6 +159,13 @@ def check(accept):
             for m in re.finditer(r"\b(?:DR|D)\.((?:Set|Gift|Give|Add|Remove|Start|Stop|Skip|Pause|Reset|Clear)\w*)", code):
                 if m.group(1) not in ACTS:
                     bad("%s:%d" % (where, line(m.start())), "acts on Wuber through " + m.group(0))
+            for m in re.finditer(r"(?<![\w.])L\[(?!\")", code):
+                bad("%s:%d" % (where, line(m.start())), 'L[...] with something other than plain text')
+            for m in re.finditer(r"(?<![\w.])L\[\"[^\"\n]*\"\]\s*(?:==|~=)|(?:==|~=)\s*L\[", code):
+                bad("%s:%d" % (where, line(m.start())), "compares a text that can be translated")
+            for m in re.finditer(r"(?<!EditBox)(?::SetText|:AddLine|:AddDoubleLine|\bsay|\bink|\bput_?)\(+(?:[\w.\[\]]+, )?\"([^\"\n]*[A-Za-z]{2}[^\"\n]* [^\"\n]*)\"", code):
+                if not m.group(1).startswith("/wuhud "):
+                    bad("%s:%d" % (where, line(m.start())), 'text for players without L["..."]: ' + m.group(1)[:50])
             for m in re.finditer(r"\bPREFIX\s*=\s*\"([^\"]+)\"", code):
                 if m.group(1) not in PREFIXES:
                     bad("%s:%d" % (where, line(m.start())), "add-on message prefix " + m.group(1))
@@ -168,8 +175,8 @@ def check(accept):
                 if "PREFIX" not in m.group(1) or '"WHISPER"' not in m.group(1):
                     bad("%s:%d" % (where, line(m.start())), "an add-on message that isn't a whisper on our own prefix")
             sites = len(re.findall(r"(?:pcall\(CI\.SendAddonMessage|SendAddonMessage\s*\()", code))
-            if sites != SEND_SITES[addon]:
-                bad(where, "%d places send add-on messages, %d are known: check size and rate, then change SEND_SITES" % (sites, SEND_SITES[addon]))
+            if sites != (SEND_SITES[addon] if where.endswith("/" + addon + ".lua") else 0):
+                bad(where, "%d places send add-on messages, not the number known: check size and rate, then change SEND_SITES" % sites)
             for m in re.finditer(r"\"[^\"\n]*\bHelper\b[^\"\n]*\"", code):
                 bad("%s:%d" % (where, line(m.start())), 'the name "Helper"')
             media = os.path.join(folder, "Media")
@@ -208,7 +215,20 @@ def package():
         print("Built " + os.path.relpath(out, ROOT))
 
 
+def strings():
+    """Every text for players, each once: what a translation needs."""
+    texts = {}
+    for addon in ADDONS:
+        src = strip(open(os.path.join(ROOT, addon, addon + ".lua"), encoding="utf-8").read())
+        for m in re.finditer(r'(?<![\w.])L\[("(?:\\.|[^"\\\n])*")\]', src):
+            texts.setdefault(m.group(1), None)
+    print("\n".join("L[%s] = %s" % (t, t) for t in sorted(texts)))
+
+
 if __name__ == "__main__":
+    if "--strings" in sys.argv:
+        strings()
+        sys.exit(0)
     for note in check("--accept" in sys.argv):
         print("  " + note)
     if problems:
