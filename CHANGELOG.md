@@ -1,5 +1,10 @@
 # Changelog
 
+## Wuber HUD 2.52.1 (not on CurseForge yet)
+
+- Crew view: What if says it's on the leader's HUD instead of measuring forever, Traffic says "only your crew", and the log no longer guesses how a rider asked
+- The status button is as wide as its words, so the place isn't cut off
+
 ## Wuber HUD 2.52.0 (not on CurseForge yet)
 
 - New: a crew view. When you're in somebody's crew, the HUD shows the crew's shift, what you were paid, who took what, who is in line and whether you're ready to summon, instead of a share and a price that only the leader has. It switches by itself, and back when riders book you

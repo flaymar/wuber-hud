@@ -320,7 +320,7 @@ W.Listen("DRIVE_STATE", function(c, was)
 		asked[c] = GetTime()
 		C_Timer.After(0.3, function() -- (the app's ride and price are put on the row just after)
 			if c.state == "done" then return end
-			write("mine", "g", name .. L[" asked for a summon, "] .. NS.coins(c.price or 0) .. (c.wuberRide and L[" (app)"] or L[" (chat)"]))
+			write("mine", "g", name .. L[" asked for a summon, "] .. NS.coins(c.price or 0) .. (c.wuberRide and L[" (app)"] or NS.crewLead() and "" or L[" (chat)"])) -- (a crew window isn't told how they asked)
 		end)
 	elseif c.state == "joined" then
 		write("mine", "w", name .. L[" joined your group"])
@@ -3110,7 +3110,7 @@ function NS.crewModel(m)
 	local n = 0
 	for _, x in pairs(type(W.Drive) == "table" and type(W.Drive.customers) == "table" and W.Drive.customers or {}) do
 		local st = type(x) == "table" and not x.crewRide and x.state
-		if st == "queued" or st == "invited" or st == "joined" or st == "summoning" then n = n + 1 end
+		if st == "queued" or st == "invited" or st == "joined" or st == "summoning" or st == "waiting" then n = n + 1 end
 	end
 	m.crew.line = n
 end
@@ -3129,6 +3129,11 @@ local function drawDash(f, m)
 	local crew = m.crew
 	local where = m.place and tostring(W.PlaceLabel(m.place)) or nil
 	ink(f.state.label, (crew and m.status == "OPEN" and L["Crew"] or STATUS_WORD[m.status]) .. (where and (" · " .. where) or ""), STATUS[m.status])
+	-- (2.52.1) as wide as its words; beside the HUD's own buttons there's less room than in the tablet, which hides them
+	f.state.label:SetWidth(0)
+	local wide = math.min(math.max(104, math.ceil(NS.wide(f.state.label)) + 4), NS.tabletOn and NS.tabletOn() and 240 or 120)
+	f.state.label:SetWidth(wide)
+	f.state:SetWidth(wide + 6)
 
 	local title, colour, sure = verdict(m)
 	local c = f.share
@@ -5435,7 +5440,8 @@ end)
 function NS.atLeast(n) n = math.floor((tonumber(n) or 0) + 0.5) return n > 0 and n .. "+" or "0" end
 function NS.trafficWords(s)
 	local heard, reported = s.heard or 0, s.reported or 0
-	local words = heard > 0 and heard .. L[" heard"] or s.me and L["only you"] or reported > 0 and L["0 heard"] or L["none lately"]
+	local crew = NS.model and NS.model.crew and samePlace(NS.model.place, s.dest or s.name)
+	local words = heard > 0 and heard .. L[" heard"] or s.me and L["only you"] or crew and L["only your crew"] or reported > 0 and L["0 heard"] or L["none lately"]
 	if reported > 0 then words = (heard == 0 and L["0 heard"] or words) .. " · " .. reported .. L[" reported"] end
 	return words .. ((s.busy or 0) > 0 and ", " .. s.busy .. L[" busy"] or "")
 end
@@ -6726,7 +6732,7 @@ local function build()
 		for i = 1, math.min(SHOW_PLACES, #list) do
 			local p = list[i]
 			y = y - 6
-			put(p.name, p.rides .. L[" rides"], gold(p.copper), L["gold an hour"], nil)
+			put(p.name, p.rides .. (p.rides == 1 and L[" ride"] or L[" rides"]), gold(p.copper), L["gold an hour"], nil)
 			local lastHead = f.lines[n]
 			lastHead.a:SetTextColor(1, 1, 1)
 			lastHead.b:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
@@ -6755,14 +6761,14 @@ local function build()
 				if pick[s] then
 					local isBest = best == s and #p.list > 1
 					local rate = s.rate and gold(s.rate) or (s.sec > 0 and (L["%dm open"]):format(math.floor(s.sec / 60)) or L["not timed yet"])
-					put(L["   at "] .. NS.coins(s.price) .. (isBest and L["  |cff5ce673best|r"] or ""), s.rides .. L[" rides"], gold(s.copper), rate,
+					put(L["   at "] .. NS.coins(s.price) .. (isBest and L["  |cff5ce673best|r"] or ""), s.rides .. (s.rides == 1 and L[" ride"] or L[" rides"]), gold(s.copper), rate,
 						isBest and GREEN or nil, s.rate and top > 0 and s.rate / top or nil)
 					if not s.rate then f.lines[n].d:SetTextColor(MUTED[1], MUTED[2], MUTED[3]) end
 					if s.price == now then f.lines[n].a:SetText(f.lines[n].a:GetText() .. L["  |cffb894ff(now)|r"]) end
 				end
 			end
 			if restN > 0 then
-				put((L["   %d other price%s"]):format(restN, restN == 1 and "" or "s"), restR .. L[" rides"], gold(restC), "", MUTED)
+				put((L["   %d other price%s"]):format(restN, restN == 1 and "" or "s"), restR .. (restR == 1 and L[" ride"] or L[" rides"]), gold(restC), "", MUTED)
 				f.lines[n].d:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
 			end
 		end
@@ -7138,7 +7144,9 @@ local function build()
 			local on = b.secs == win
 			b.bg:SetColorTexture(on and VIOLET[1] or 1, on and VIOLET[2] or 1, on and VIOLET[3] or 1, on and 0.35 or 0.06)
 		end
-		local a, have, need = analyse(win)
+		local led = NS.crewLead() -- (2.52.1: in somebody's crew there's no share of my own to judge a price by)
+		local a, have, need
+		if led then have, need = 0, 1 else a, have, need = analyse(win) end
 		f.mz:SetShown(a == nil)
 		f.rz:SetShown(a ~= nil)
 		if not a then
@@ -7147,6 +7155,9 @@ local function build()
 			local m = NS.model
 			f.mz.count:SetText((type(m) == "table" and m.place) and (L["%d of %d minutes at %s"]):format(have * 5, need * 5, placeName(m.place))
 				or L["Open up in Wuber to start measuring"])
+			f.mz.title:SetText(led and L["On the leader's HUD"] or L["Measuring..."])
+			if led then f.mz.count:SetText((L["%s sets the price, so What if is on that HUD."]):format(led.name)) end
+			f.mz.gag:SetShown(led == nil) f.mz.bar:SetShown(led == nil) f.mz.barBg:SetShown(led == nil)
 			return
 		end
 		local you, top = a.plans[1], 0
