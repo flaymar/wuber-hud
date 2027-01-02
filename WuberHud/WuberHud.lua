@@ -8048,7 +8048,7 @@ end)()
 --   scout makes up for it. Held for HOLD s, so it doesn't flicker.
 -- The scout: another character of your own, logged in and not driving, tells this one which drivers it hears (WuberHudDB.scout = the other
 -- one's full name, set on both; /wuhud scout). Off until you set it. Hidden whispers between those two alone, on the prefix WuberHUD:
---     SCOUT~1~want~n~place     driver to scout, once a minute while in driver mode; n: how many it has now
+--     SCOUT~1~want~n~place     driver to scout, once a minute while open; n: how many it has now
 --     SCOUT~1~live~n~open      scout to driver, every 45 s; open: 1 while Wuber's window is open there
 --     SCOUT~1~rows~row~row     scout to driver: name;place;price;state;rides;flags. A change at once, the rest every RESEND s.
 --   flags: t passed on by others (not their own word), h WUBER HOUR, q not heard for 5 minutes. State x: gone.
@@ -8062,7 +8062,8 @@ local wantedAt, liveAt, fullAt, place, sent = nil, -1000, -1000, nil, {} -- the 
 local look, apartAt, apart, noticed = -1000, -1000, 0, false
 
 local function other() local n = type(WuberHudDB) == "table" and WuberHudDB.scout return type(n) == "string" and n or nil end
-local function driving() return type(W.Drive) == "table" and W.Drive.on and true or false end
+-- Open for riders, paused too, and not as a crew's clicker. (2.48.1: W.Drive.on is true on every character, riders as well)
+local function driving() return type(W.Drive) == "table" and W.Drive.on and dr("IsOpen") == true and dr("Role") ~= "helper" or false end
 local function first(name) return W.Short and W.Short(name) or name end
 
 local function countApart()
@@ -8247,9 +8248,9 @@ function NS.scoutStatus()
 	if not to then return "off." end
 	if driving() then
 		if NS.scouted then return to .. " is telling this character which drivers it hears" .. (windowOpen == false and ", but Wuber's window is closed there. Open it so it hears more." or ".") end
-		return to .. " isn't answering yet. Is it online, not driving, and set to this character?"
+		return to .. " isn't answering yet. Is it online, closed for riders, and set to this character?"
 	end
-	return wantedAt and ("telling " .. to .. " which drivers it hears here.") or ("ready. " .. to .. " hasn't asked yet: it does while driving.")
+	return wantedAt and ("telling " .. to .. " which drivers it hears here.") or ("ready. " .. to .. " hasn't asked yet: it does within a minute while it's open for riders.")
 end
 function NS.scoutSet(name)
 	name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")

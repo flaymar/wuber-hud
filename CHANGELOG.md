@@ -1,5 +1,9 @@
 # Changelog
 
+## Wuber HUD 2.48.1 (not on CurseForge yet)
+
+- The scout now connects. Both characters took themselves for the driver, and each waited for the other
+
 ## Wuber HUD 2.48.0 (not on CurseForge yet)
 
 - Traffic shows how it knows of each driver, for example "2 heard · 11 reported". Hover over it for what that means

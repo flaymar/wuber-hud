@@ -1,10 +1,10 @@
 local M, test, ok, eq = ...
 -- The warning that only some drivers are heard, and the scout: another character that passes on the drivers it hears.
 local function same(a, b) return a:lower() == b:lower() end
-local function fit(w) w.W.SamePlace = same w.W.DriverList.PlaceSummary = function() return w.sum or {} end return w end
+-- Drive.on is true on every character, as in Wuber: only IsOpen and Role tell a driver from a rider or a clicker
+local function fit(w, rider) w.open, w.role = not rider, "driver" w.W.Drive.IsOpen = function() return w.open end w.W.Drive.Role = function() return w.role end w.W.SamePlace = same w.W.DriverList.PlaceSummary = function() return w.sum or {} end return w end
 local function pair()
-	local a, b = fit(M.window("Portal Bob", {})), fit(M.window("Pal Light", {}))
-	b.W.Drive.on = false
+	local a, b = fit(M.window("Portal Bob", {})), fit(M.window("Pal Light", {}), true)
 	a.NS.scoutSet("Pal Light") b.NS.scoutSet("Portal Bob")
 	return a, b
 end
@@ -29,6 +29,15 @@ test("scout: drivers reach the driver's window", function()
 	b.W.drivers["ann one"] = nil M.run(5)
 	eq(a.NS.scouted["ann one"], nil, "gone there, gone here")
 	eq(b.NS.scouted, nil, "nothing the other way")
+end)
+test("scout: who is the driver", function()
+	local a, b = pair()
+	drv(b, "Ann One") M.run(12)
+	ok(b.W.Drive.on, "the rider's driving code runs too") eq(n(a.NS.scouted), 1, "and still it scouts") ok(b.NS.scoutStatus():find("^telling"), "and says so")
+	a.open = false M.run(5) eq(a.NS.scouted, nil, "closed: no longer the driver")
+	a.open = true M.run(70) eq(n(a.NS.scouted), 1, "open again: it's back")
+	b.open, b.role = true, "helper" M.run(70) eq(n(a.NS.scouted), 1, "a clicker in the crew can be the scout")
+	b.role = "driver" M.run(200) eq(a.NS.scouted, nil, "a second driver is no scout")
 end)
 test("scout: own word first", function()
 	local a, b = pair()
