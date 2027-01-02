@@ -1,5 +1,9 @@
 # Changelog
 
+## Wuber HUD 2.57.0 (not on CurseForge yet)
+
+- Every driver can have the walkout: on the Traffic page, click "Show the walkout", and "Show live traffic" to go back
+
 ## Wuber HUD 2.56.0 (not on CurseForge yet)
 
 - The walkout: a rider who tipped goes out in a burst of gold coins

@@ -5752,7 +5752,7 @@ W.Listen("DRIVE_PAID", function(rider, copper, tipped, _, mine)
 		for _, e in ipairs(type(DL) == "table" and call("PlaceSummary", DL.PlaceSummary) or {}) do
 			if type(e) == "table" and (e.mine or samePlace(e.place, here)) then name = placeName(e.place) break end
 		end
-		if NS.crewLead() then -- (2.55.0: the crew view has a stage for them)
+		if NS.crewLead() or WuberHudDB.stage then -- (2.55.0: the crew view has a stage for them; 2.57.0: so has anyone who chose it)
 			NS.walkoutAdd({ name = type(rider) == "string" and tostring(W.Full and W.Full(rider) or rider) or "?", model = pm and pm.m, bio = pm and pm.bio, copper = tonumber(copper), tip = (tonumber(tipped) or 0) > 0 })
 			table.insert(recent, 1, { t = time() + 0, place = name, price = tonumber(copper), mine = true })
 			return
@@ -6042,6 +6042,22 @@ local function build()
 	f.lastHead = text(f, "caption", "LEFT")
 	f.lastHead:SetText(L["LAST SUMMONS"])
 	f.lastHead:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
+	-- (2.57.0) the live places or the walkout: kept (WuberHudDB.stage). In the crew view it's always the walkout
+	local sw = CreateFrame("Button", nil, f)
+	sw.label = text(sw, "caption", "RIGHT")
+	sw.label:SetPoint("RIGHT")
+	sw:SetHeight(18)
+	sw:SetScript("OnClick", function() WuberHudDB.stage = not WuberHudDB.stage or nil f.again() end)
+	sw:SetScript("OnEnter", function(self)
+		self.label:SetTextColor(1, 1, 1)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine(WuberHudDB.stage and L["Live traffic"] or L["The walkout"], 1, 1, 1)
+		GameTooltip:AddLine(WuberHudDB.stage and L["The busiest places, side by side, with their summons as they land."] or L["Your riders walk down the ramp and into the portal as they pay, with coins for a tip."], 0.8, 0.8, 0.8, true)
+		GameTooltip:Show()
+	end)
+	sw:SetScript("OnLeave", function(self) self.label:SetTextColor(0.72, 0.58, 1) GameTooltip:Hide() end)
+	sw.label:SetTextColor(0.72, 0.58, 1)
+	f.switch = sw
 	list = {}
 	for i = 1, RECENT do
 		local l = {}
@@ -6109,6 +6125,7 @@ local function build()
 	f.empty:SetText(L["No summon drivers heard on your realm yet"])
 
 	local wait, data = 0, {}
+	function f.again() wait = 0 end
 	f:SetScript("OnUpdate", function(_, dt)
 		local t = GetTime()
 		wait = wait - dt
@@ -6142,7 +6159,14 @@ local function build()
 			f.empty:SetText(led and NS.placesAway(NS.model) or L["No summon drivers heard on your realm yet"])
 			if f.npTip then f.npTip:SetShown(not WuberHudDB.npTipOff and f.platesOn() == false) end
 			f.empty:SetShown(#data == 0)
-			local solo = led or NS.walkoutOn()
+			local solo = led or WuberHudDB.stage or NS.walkoutOn()
+			f.switch:SetShown(not led)
+			f.switch.label:SetText(WuberHudDB.stage and L["Show live traffic"] or L["Show the walkout"])
+			f.switch:SetWidth((f.switch.label:GetStringWidth() or 90) + 8)
+			f.switch:ClearAllPoints()
+			f.switch:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, -listTop + 5)
+			if solo and not led then head:SetText(L["The walkout"]) end
+			if solo and f.npTip then f.npTip:Hide() end -- (nameplates only play the other places' riders)
 			if solo then
 				data = {} -- (no rows: the stage has the room)
 				f.empty:SetShown(led ~= nil)

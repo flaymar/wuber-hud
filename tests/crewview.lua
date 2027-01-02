@@ -149,3 +149,17 @@ test("crew view: Elsewhere says whose HUD has it", function()
 	for _, f in ipairs(w.frames) do if f.shown and f.text == "on the leader's HUD" then n = n + 1 end ok(not (f.shown and type(f.text) == "string" and f.text:find("^measuring")), "not that it's measuring") end
 	ok(n >= 2, "Traffic and Elsewhere both") 
 end)
+test("the walkout for any driver", function()
+	local w = window(false) M.run(10) local page = w.NS.trafficFrame()
+	local function look() M.run(1) page.scripts.OnUpdate(page, 2) end
+	look() local st = w.NS.walkoutFrame()
+	ok(not (st and st.shown), "the live places first") ok(page.switch.shown, "with the switch") eq(page.switch.label.text, "Show the walkout", "says what it does") ok(shows(w, "Live traffic"), "the page's name")
+	page.switch.scripts.OnClick(page.switch) look() st = w.NS.walkoutFrame()
+	ok(st and st.shown, "the stage") eq(page.switch.label.text, "Show live traffic", "and the way back") ok(shows(w, "The walkout"), "its name")
+	M.fire(w, "DRIVE_PAID", "Cat Three", 12500, 2500, nil, true, "t", 10000)
+	st.scripts.OnUpdate(st, 0.1) M.run(1) st.scripts.OnUpdate(st, 0.1)
+	eq(st.name.text, "Cat Three", "my rider walks") eq(st.kicker.text, "PAID, WITH A TIP", "with the tip")
+	for _, e in ipairs({ "OnEnter", "OnLeave" }) do local good, why = pcall(page.switch.scripts[e], page.switch) ok(good, tostring(why)) end
+	page.switch.scripts.OnClick(page.switch) look() ok(not st.shown, "back to the places") eq(#M.errors, 0, "no errors")
+	w = window(true) M.run(10) page = w.NS.trafficFrame() look() ok(not page.switch.shown, "the crew view has nothing to switch to")
+end)
