@@ -1,8 +1,8 @@
 # Changelog
 
-## Wuber HUD 2.46.1 (not on CurseForge yet)
+## Wuber HUD 2.46.2 (not on CurseForge yet)
 
-- `/wuhud debug drivers` shows how many drivers Wuber knows of on your character, and how it heard of them
+- `/wuhud debug drivers` shows how many drivers Wuber knows of on your character, how it heard of them, and which channel they speak on
 
 ## Wuber HUD 2.46.0 (not on CurseForge yet)
 

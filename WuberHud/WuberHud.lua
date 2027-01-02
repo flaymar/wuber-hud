@@ -7873,7 +7873,7 @@ local function safe(fn, ...)
 end
 local function part(name) local m = safe(W.Mod, name) return type(m) == "table" and m or {} end
 function NS.driverCount()
-	local c = { all = 0, channel = 0, whisper = 0, told = 0, ranked = 0, here = 0, hereTold = 0, ages = { 0, 0, 0, 0 } }
+	local c = { all = 0, channel = 0, whisper = 0, told = 0, ranked = 0, open = 0, here = 0, hereTold = 0, ages = { 0, 0, 0, 0 } }
 	local t, place = GetTime(), NS.model and NS.model.place
 	for key, d in pairs(type(W.drivers) == "table" and W.drivers or {}) do
 		if type(d) == "table" and key ~= W.myKey then
@@ -7882,6 +7882,7 @@ function NS.driverCount()
 			elseif d.via == "CHANNEL" then c.channel = c.channel + 1
 			else c.whisper = c.whisper + 1 end
 			if type(d.rank) == "number" and not d.told then c.ranked = c.ranked + 1 end
+			if d.state == "open" and not d.told then c.open = c.open + 1 end
 			if place and type(d.dest) == "string" and W.SamePlace and safe(W.SamePlace, d.dest, place) == true then
 				if d.told then c.hereTold = c.hereTold + 1 else c.here = c.here + 1 end
 			end
@@ -7905,6 +7906,22 @@ function NS.debugDrivers()
 		local joined, names = 0, 0
 		for _, r in ipairs(type(st.plan) == "table" and st.plan or {}) do names = names + 1 if r.joined then joined = joined + 1 end end
 		NS.say(("Channel: %s, in %d of the %d it wants, speaking on number %s."):format(tostring(st.role or "not in use"), joined, names, tostring(st.place or "- (its own messages aren't coming back)")))
+	end
+	-- (2.46.2) which channel number the other open drivers say they speak on, and why this character isn't on a lower one
+	local counts = safe(part("Net.ChannelSlots").named)
+	local list, said = {}, 0 -- (Wuber leaves out the numbers this character was refused, so the rest is said as well)
+	for i, n in pairs(type(counts) == "table" and counts or {}) do
+		if type(i) == "number" and type(n) == "number" and n > 0 then list[#list + 1] = { i, n } said = said + n end
+	end
+	table.sort(list, function(a, b) return a[1] < b[1] end)
+	for i, e in ipairs(list) do list[i] = ("%d on number %d"):format(e[2], e[1]) end
+	NS.say("Others speak: " .. (#list > 0 and table.concat(list, ", ") or "nobody on a number this character can use")
+		.. ("; %d more don't say, or are on one it was refused."):format(math.max(0, c.open - said)))
+	local cs = safe(W.ChannelStatus)
+	if type(cs) == "table" then
+		local sk = type(cs.skips) == "table" and cs.skips or {}
+		NS.say(("Passed over: %d now. This session: %d refused, %d locked, %d silent. Room for %s channels in all."):format(tonumber(cs.skippedNow) or 0,
+			tonumber(sk.refused) or 0, tonumber(sk.lock) or 0, tonumber(sk.silent) or 0, tostring(cs.limit or "?")))
 	end
 end
 end)()
