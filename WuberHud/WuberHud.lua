@@ -1947,7 +1947,7 @@ NS.boost = function(m, beacon)
 	if m.boost and snoozed then m.boost = nil end
 	if m.boost then m.best, m.bestWhy = m.boost.to, nil end
 	-- (2.32.0) a style that never raises (Generous): no raise from the button at all, whatever the top price
-	if not m.boost and not (st.solo or st.cheap or st.busy) and m.best and m.best > price then m.best, m.styleHold, m.evHold, m.evOk = price, true, nil, nil end
+	if not m.boost and not (st.solo or st.cheap or st.busy) and m.best and m.best > price then m.best, m.styleHold, m.evHold, m.evOk = price, true, nil, nil m.evPick = nil end
 end
 -- Right-click on the price button: no ladder suggestions for 30 minutes (and again to bring them back)
 NS.boostSnooze = function()
@@ -2008,7 +2008,7 @@ local function read()
 		if sp and (sp.total or 0) >= 8 and sp.fair and sp.share and sp.share < sp.fair * 0.8 then hurt = true end
 		if not hurt then
 			m.watchHold = { to = m.best, who = who, share = sp and sp.share, fair = sp and sp.fair, rides = sp and sp.total or 0 }
-			m.best, m.evMatch, m.evOk = m.price, nil, nil
+			m.best, m.evMatch, m.evOk, m.evPick = m.price, nil, nil, nil
 		end
 	end
 	m.places = readPlaces(m)
@@ -2079,6 +2079,8 @@ local function bestLabel(m, short) -- (short: the narrow glass look)
 		if p == b then return short and L["At the best price"] or (L["At "] .. coins(b) .. L[" \194\183 earns most here"]), false end
 		return L["Set "] .. coins(b) .. (short and "" or L[" \194\183 earned more here"]), true
 	end
+	if m.evPick and p == b then return short and L["At the best price"] or (L["At "] .. coins(b) .. L[" \194\183 earns most here"]), false end
+	if m.evPick == "try" and p < b then return L["Try "] .. coins(b) .. (short and "" or L[" \194\183 may earn more"]), true end
 	if p == b then return short and L["At the top price"] or L["You're at the top price"], false end
 	if p > b and p <= (m.top or b) then return L["Sharing now \194\183 safe at "] .. coins(b), false end -- (shares until the cheapest cuts a step)
 	if p < b then return L["Raise to "] .. coins(b) .. (short and "" or (m.evOk and L[" \194\183 earned more"] or L[" \194\183 try it"])), true end
@@ -6986,7 +6988,8 @@ local function analyse(secs)
 		function(b) return b.alone and b.price or b.low or cheapest end)
 	for _, p in ipairs(measured) do
 		if #plans >= 6 then break end
-		plans[#plans + 1] = plan(L["Always "] .. NS.coins(p), nil, function() return p end)
+		local few = (ev[p].mine or 0) < 30
+		plans[#plans + 1] = plan(L["Always "] .. NS.coins(p) .. (few and L["  |cff8c8aa0few rides|r"] or ""), few and (L["Rests on only %d of your rides at this price, so it can be well off."]):format(math.floor((ev[p].mine or 0) + 0.5)) or nil, function() return p end)
 	end
 	plans[#plans + 1] = plan(L["Perfect hindsight"], L["the best measured price in every 5 minutes; alone, up to 50 silver more (as far as riders can be assumed to keep coming)"], function(b)
 		local best, bestC = b.price, b.on * b.price
@@ -10064,11 +10067,41 @@ function NS.priceEvidence(place)
 		o.r = (o.tot > 0 and o.ts > 0 and o.s > 0) and (o.on / o.tot) / (o.s / o.ts) or nil
 		o.rides = o.tot
 		o.ok = o.r ~= nil and o.s >= MIN_OPEN and o.tot >= MIN_RIDES
+		o.mine = o.on -- (my own rides at that price: what the figure really rests on)
 	end
 	return out
 end
 -- The button's price, judged: m.best stays (and m.evOk) when it earned at least as much as the cheapest's price; it becomes the
 -- cheapest's price (m.evMatch) when that earned 5 % more. Not measured yet: as it was, worded "try it".
+-- (2.54.0) Is the dearer price a really better than b? "sure": also when both counts of my rides were unlucky by one standard error; "try":
+-- 10 % better so far on TRY_RIDES of my rides or more, so it's worth finding out. nil: no.
+local TRY_RIDES = 5
+function NS.priceBeats(ev, a, b)
+	local ea, eb = ev[a], ev[b]
+	if not (ea and eb and ea.ok and eb.ok and ea.r and eb.r) or (ea.mine or 0) < TRY_RIDES or (eb.mine or 0) < 1 then return nil end
+	local va, vb = ea.r * a, eb.r * b
+	if va * (1 - math.sqrt(1 / ea.mine + 1 / eb.mine)) > vb then return "sure", va end
+	return va > vb * 1.1 and "try" or nil, va
+end
+-- The prices between the cheapest's and the top of the shared range (the button's sum gives only those two ends; with everybody at 1 gold
+-- it never looked at 1 gold 25). The best one that beats the price judged so far. At such a price already: stay while it does as well.
+local function between(m, ev, low)
+	local top, cur = tonumber(m.top) or tonumber(m.best), tonumber(m.price)
+	local base = ev[low] and ev[low].ok and low or nil
+	if not (top and cur and base) then return end
+	local pick, how, most
+	for p in pairs(ev) do
+		if p > low and p <= top then
+			local word, v = NS.priceBeats(ev, p, base)
+			if word and (not most or v > most) then pick, how, most = p, word, v end
+		end
+	end
+	if cur > low and cur <= top and pick ~= cur and ev[cur] and ev[cur].ok and ev[cur].r and ev[cur].r * cur >= ev[base].r * base
+		and not (pick and how == "sure" and most > ev[cur].r * cur * 1.05) then pick, how = cur, "stay" end
+	if pick then
+		m.best, m.evMatch, m.evHold, m.evOk, m.evPick = pick, nil, nil, true, how
+	end
+end
 function NS.judgePrice(m)
 	local ev = NS.priceEvidence(m.place)
 	m.ev = ev
@@ -10087,6 +10120,7 @@ function NS.judgePrice(m)
 	-- dearer price lost the rides where it was tried. The button only suggests going up once my own figures say it earned more.
 	local cur = tonumber(m.price)
 	if not m.evOk and not m.evMatch and cur and m.best > cur then m.best, m.evHold = cur, true end
+	between(m, ev, low)
 end
 -- The tooltip's lines: what each price got me here
 function NS.priceTip(m, tip)
@@ -10102,11 +10136,13 @@ function NS.priceTip(m, tip)
 	for _, row in ipairs(list) do
 		local e = row[2]
 		local left = NS.coins(row[1]) .. (L["  (%dh %02dm open)"]):format(math.floor(e.s / 3600), math.floor(e.s % 3600 / 60))
-		local right = e.r and ((L["%.1fx a fair share"]):format(e.r) .. (e.ok and "" or L[", still measuring"])) or "-"
+		local right = e.r and ((L["%.1fx a fair share, %d of your rides"]):format(e.r, math.floor((e.mine or 0) + 0.5)) .. (e.ok and "" or L[", still measuring"])) or "-"
 		local good = e.ok and e.r and e.r >= 1
 		tip:AddDoubleLine(left, right, 0.8, 0.8, 0.8, good and 0.4 or 1, good and 0.9 or (e.ok and 0.6 or 0.8), good and 0.45 or (e.ok and 0.4 or 0.8))
 	end
-	if m.evMatch then
+	if m.evPick == "try" and m.price and m.best > m.price then
+		tip:AddLine((L["%s looks better so far, but on few rides. Try it for an hour: if it doesn't hold up, the button brings you back."]):format(NS.coins(m.best)), 1, 0.82, 0.3, true)
+	elseif m.evMatch then
 		tip:AddLine(L["Here the cheapest's price earned you more than a dearer one: the button sets it."], 0.4, 0.9, 0.45, true)
 	elseif m.evOk then
 		tip:AddLine(L["The dearer price earned you as much or more here: the button sets it."], 0.4, 0.9, 0.45, true)

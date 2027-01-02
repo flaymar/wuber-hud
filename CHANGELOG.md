@@ -1,5 +1,11 @@
 # Changelog
 
+## Wuber HUD 2.54.0 (not on CurseForge yet)
+
+- The price button now looks at every price you've measured within the shared range, not only the cheapest and the top. With everyone at 1 gold it used to skip 1 gold 25 silver
+- When a price looks better but on few rides, the button says "Try" it. If it doesn't hold up, the button brings you back
+- Hover over the price button to see how many of your own rides each price rests on. What if marks prices with few rides
+
 ## Wuber HUD 2.53.0 (not on CurseForge yet)
 
 - Crew view: the map, Elsewhere and Traffic no longer show figures for other places. A crew window hears fewer drivers than the leader's, so they didn't match. They're on the leader's HUD
