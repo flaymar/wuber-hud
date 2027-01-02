@@ -5715,7 +5715,7 @@ function NS.walkoutLay(page, top, height)
 	local wide = (page:GetWidth() or 420) - 20
 	st:ClearAllPoints()
 	st:SetPoint("TOPLEFT", page, "TOPLEFT", 10, -top)
-	st:SetSize(wide, math.max(90, math.min(height, wide * 0.72)))
+	st:SetSize(wide, math.max(90, math.min(height, wide * 0.85)))
 	st:Show()
 end
 function NS.walkoutHide() if st then st:Hide() end end
@@ -10417,6 +10417,10 @@ end)()
 --   It asks for one when the riders on the way, and those of the next two minutes at your pace, need more mana than you have; never while
 --   you cast or channel (it would break the summon). It can't be clicked when it would leave you under KEEP of your health
 --   (WuberHudDB.tapKeep, /wuhud tap 40), nor when the game keeps your health from add-ons. /wuhud tap off: no advice, no button.
+-- (2.58.1) Forever keeps your own health and mana from add-ons (secret values), also out of combat; only the most you can have is told. What it
+--   allows is a curve: the HUD says "show this between 0 and 54%", and the game sets how visible it is. So then the labels lie ready on top of each
+--   other ("LIFE TAP x2", "HEALTH LOW") and the game shows the right one; the HUD never learns which. The price: it can't lock the button at
+--   KEEP, only cover it with HEALTH LOW. The game itself refuses a tap you haven't the health for.
 --   What a summon costs and what a tap takes and gives are read from the game's own spell texts, and a tap seen to take more counts.
 --   The button hangs on the screen itself and only follows the tablet: hung on the tablet, it would lock all of it in combat.
 ---------------------------------------------------------------------------
@@ -10426,6 +10430,7 @@ local KEEP, AHEAD, MOST = 0.35, 120, 5 -- the part of your health a tap leaves; 
 local WIDE, TALL = 420, 38
 local RED, AMBER, BLUE, GREY, WHITE = { 1, 0.35, 0.3 }, { 1, 0.75, 0.3 }, { 0.35, 0.6, 1 }, { 0.6, 0.57, 0.7 }, { 1, 1, 1 }
 local strip, btn, seen, now = nil, nil, nil, {}
+local TAPS, LEFTS = 6, 12 -- how many labels lie ready: taps needed, summons left
 local function fighting() return type(InCombatLockdown) == "function" and InCombatLockdown() and true or false end
 local function drive(name, ...)
 	local d = type(W.Drive) == "table" and W.Drive[name]
@@ -10468,6 +10473,48 @@ local function summonCost()
 	end
 end
 
+-- A curve that is 1 from a up to b (parts of the whole), and 0 elsewhere. Steep straight lines, so it needs no special kind of curve.
+local function band(a, b)
+	if type(C_CurveUtil) ~= "table" or type(C_CurveUtil.CreateCurve) ~= "function" then return nil end
+	local c, e = C_CurveUtil.CreateCurve(), 0.0002
+	a, b = math.max(0, a), math.min(1, b)
+	if a > 0 then c:AddPoint(0, 0) c:AddPoint(math.max(e / 2, a - e), 0) end
+	if b > a then
+		c:AddPoint(a, 1)
+		if b < 1 then c:AddPoint(math.max(a + e / 2, b - e), 1) c:AddPoint(b, 0) c:AddPoint(1, 0) else c:AddPoint(1, 1) end
+	else c:AddPoint(1, 0) end
+	return c
+end
+-- Lets the game set how visible f is: by my health or my mana. key: what the curve was made for, so it's only made again when that changes
+local function veil(f, what, a, b)
+	local key = ("%s %.4f %.4f"):format(what, a, b)
+	if f.veil ~= key then f.veil, f.curve = key, band(a, b) end
+	if not f.curve then return false end
+	local ok, v
+	if what == "health" then ok, v = pcall(UnitHealthPercent, "player", true, f.curve) else ok, v = pcall(UnitPowerPercent, "player", 0, false, f.curve) end
+	return ok and type(v) == "number" and pcall(f.SetAlpha, f, v) or false
+end
+-- Where the labels change, as parts of all my mana and health. Plain numbers in and out, so it can be tested:
+--   taps[n] = { from, to }: that many taps are needed; lefts[n]: mana for n - 1 summons; low: under this much health a tap leaves too little
+function NS.tapBands(o)
+	local out = { taps = {}, lefts = {} }
+	if o.hpMax and o.takes and o.hpMax > 0 then out.low = math.min(1, (o.keep or KEEP) + o.takes / o.hpMax) end
+	if not (o.manaMax and o.cost and o.manaMax > 0) then return out end
+	local m = o.manaMax
+	for n = 0, LEFTS - 1 do
+		if n * o.cost <= m then out.lefts[n + 1] = { n * o.cost / m, math.min(1, (n + 1) * o.cost / m) } end
+	end
+	if o.gives and o.gives > 0 then
+		-- (never asking for more than fits: a tap when there's no room for all of it is health thrown away)
+		local goal = math.min(o.cost * o.want, math.max(o.cost, m - o.gives))
+		for n = 1, TAPS do
+			local to = goal - (n - 1) * o.gives
+			if to > 0 then out.taps[n] = { n == TAPS and 0 or math.max(0, to - o.gives) / m, math.min(1, to / m) } end
+		end
+	end
+	return out
+end
+
 -- How much mana to have: { want = summons' worth, due = "now" (not enough for one) or "soon", taps, why }. Plain numbers in, so it can be tested.
 --   o: { hp, hpMax, mana, manaMax, cost, takes, gives, line = riders still to be summoned, pace = rides in the last 10 minutes, keep, dry }
 function NS.tapPlan(o)
@@ -10491,6 +10538,7 @@ local function busy() return NS.castNow() ~= nil or type(W.Drive) == "table" and
 local function look()
 	local o = now
 	o.hp, o.hpMax, o.mana, o.manaMax = unit(UnitHealth), unit(UnitHealthMax), unit(UnitPower, 0), unit(UnitPowerMax, 0)
+	o.hidden = o.hp == nil or o.mana == nil
 	o.lock = drive("IsWarlock") == true
 	if not o.readAt or GetTime() - o.readAt > 5 or seen ~= o.seen then -- (the spell texts hardly ever change)
 		o.readAt, o.seen = GetTime(), seen
@@ -10509,13 +10557,16 @@ local function look()
 	o.dry = dry == true
 	o.busy, o.dead = busy(), type(UnitIsDeadOrGhost) == "function" and UnitIsDeadOrGhost("player") and true or false
 	o.plan = NS.tapPlan(o)
+	o.want = o.plan.want
+	o.bands = o.hidden and NS.tapBands(o) or nil
 	o.due = o.tap and o.works and not o.busy and not o.dead and o.plan.due or nil
 	return o
 end
 -- For the action light: what to say, or nil
 function NS.tapSay()
 	local p = now.plan
-	if not now.due or not p or not now.hp or not now.takes then return nil end
+	if not now.due or not p or not now.takes then return nil end
+	if now.hidden then return L["Not enough for a summon: Life Tap"] end
 	if not p.safe then return L["Health too low for Life Tap: eat or bandage"] end
 	return p.taps and p.taps > 1 and (L["Life Tap %d times"]):format(p.taps) or L["Life Tap once"]
 end
@@ -10555,6 +10606,40 @@ local function build(bezel)
 	strip.seat = CreateFrame("Frame", nil, strip) -- where the button goes
 	strip.seat:SetSize(118, 28)
 	strip.seat:SetPoint("RIGHT", -6, 0)
+	-- the button's looks, under the button itself (that one is only the click): a label, and those the game shows
+	local function face(level, text, colour, back)
+		local f = CreateFrame("Frame", nil, strip.seat)
+		f:SetAllPoints()
+		f:SetFrameLevel(strip.seat:GetFrameLevel() + level)
+		f.back = f:CreateTexture(nil, "BACKGROUND")
+		f.back:SetAllPoints()
+		f.back:SetColorTexture(back[1], back[2], back[3], back[4])
+		f.word = label(f, "CENTER", "bold")
+		f.word:SetPoint("CENTER")
+		f.word:SetText(text)
+		f.word:SetTextColor(colour[1], colour[2], colour[3])
+		return f
+	end
+	strip.face = face(1, L["Life Tap"], GREY, { 0.16, 0.13, 0.28, 1 })
+	strip.asks = {}
+	for n = 1, TAPS do
+		strip.asks[n] = face(2, n == 1 and L["LIFE TAP"] or n == TAPS and (L["LIFE TAP x%d+"]):format(n) or (L["LIFE TAP x%d"]):format(n), WHITE, { 0.45, 0.25, 0.95, 1 })
+		strip.asks[n]:Hide()
+	end
+	strip.stop = face(4, L["HEALTH LOW"], WHITE, { 0.7, 0.12, 0.12, 1 })
+	strip.stop:Hide()
+	strip.lefts = {}
+	for n = 1, LEFTS do
+		local f = CreateFrame("Frame", nil, strip)
+		f:SetAllPoints()
+		f.word = label(f, "RIGHT")
+		f.word:SetPoint("BOTTOMRIGHT", strip.mana, "TOPRIGHT", 0, 3)
+		f.word:SetText(n == 2 and L["1 summon"] or (L["%d summons"]):format(n - 1))
+		local c = n == 1 and RED or GREY
+		f.word:SetTextColor(c[1], c[2], c[3])
+		f:Hide()
+		strip.lefts[n] = f
+	end
 end
 local function buildButton()
 	if fighting() then return end
@@ -10565,16 +10650,13 @@ local function buildButton()
 	b:SetFrameStrata("HIGH")
 	if b.SetIgnoreParentAlpha then b:SetIgnoreParentAlpha(true) end -- (Focus fades the whole interface)
 	b:RegisterForClicks("LeftButtonUp", "LeftButtonDown") -- (the game's template acts on one of the two, as your settings say)
-	b.back = b:CreateTexture(nil, "BACKGROUND")
-	b.back:SetAllPoints()
-	b.word = label(b, "CENTER", "bold")
-	b.word:SetPoint("CENTER")
 	b:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		GameTooltip:AddLine(now.tap and now.tap.name or L["Life Tap"], 1, 1, 1)
 		if now.takes then GameTooltip:AddLine((L["Takes %d health, gives %d mana. One click, one tap."]):format(now.takes, now.gives or now.takes), 0.8, 0.8, 0.8, true) end
 		if now.cost then GameTooltip:AddLine((L["A summon costs %d mana."]):format(now.cost), 0.8, 0.8, 0.8, true) end
-		GameTooltip:AddLine((L["It can't be clicked when it would leave you under %d%% health, or while you're casting. /wuhud tap 50 changes that, /wuhud tap off turns it off."]):format(math.floor((now.keep or KEEP) * 100 + 0.5)), 0.6, 0.6, 0.6, true)
+		if now.hidden then GameTooltip:AddLine((L["HEALTH LOW covers it when a tap would leave you under %d%%. The game hides your health from add-ons, so the HUD can't lock the button: stop when you see that. It is locked while you're casting. /wuhud tap 50 changes the limit, /wuhud tap off turns it off."]):format(math.floor((now.keep or KEEP) * 100 + 0.5)), 0.6, 0.6, 0.6, true)
+		else GameTooltip:AddLine((L["It can't be clicked when it would leave you under %d%% health, or while you're casting. /wuhud tap 50 changes that, /wuhud tap off turns it off."]):format(math.floor((now.keep or KEEP) * 100 + 0.5)), 0.6, 0.6, 0.6, true) end
 		GameTooltip:Show()
 	end)
 	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -10584,7 +10666,7 @@ end
 local function setButton(o)
 	if not btn or fighting() then return end
 	local up = strip:IsVisible() and o.tap ~= nil and o.summons and true or false
-	local live = up and o.plan.can and not o.busy and not o.dead and true or false
+	local live = up and (o.plan.can or o.hp == nil and o.warns) and not o.busy and not o.dead and true or false
 	if btn.live ~= live or btn.cast ~= (live and o.tap.name or nil) then
 		btn.live, btn.cast = live, live and o.tap.name or nil
 		btn:SetAttribute("type", live and "spell" or nil)
@@ -10627,7 +10709,10 @@ local function draw()
 		pcall(strip.mana.SetMinMaxValues, strip.mana, 0, UnitPowerMax("player", 0))
 		pcall(strip.mana.SetValue, strip.mana, UnitPower("player", 0))
 		local part = o.hp and o.hpMax and o.hpMax > 0 and o.hp / o.hpMax or nil
-		strip.hp.value:SetText(part and ("%d%%"):format(math.floor(part * 100 + 0.5)) or "")
+		if part then strip.hp.value:SetText(("%d%%"):format(math.floor(part * 100 + 0.5)))
+		elseif type(UnitHealthPercent) == "function" and type(CurveConstants) == "table" and CurveConstants.ScaleTo100 then -- (written by the game)
+			pcall(function() strip.hp.value:SetFormattedText("%.0f%%", UnitHealthPercent("player", true, CurveConstants.ScaleTo100)) end)
+		end
 		local hc = part and part < (o.keep or KEEP) + 0.1 and RED or { 0.3, 0.8, 0.4 }
 		strip.hp:SetStatusBarColor(hc[1], hc[2], hc[3])
 		local has = o.manaMax == nil or o.manaMax > 0
@@ -10637,22 +10722,34 @@ local function draw()
 		local mc = left == 0 and RED or o.due and AMBER or GREY
 		strip.mana.value:SetTextColor(mc[1], mc[2], mc[3])
 	end
-	setButton(o)
-	if btn then
+	if strip:IsShown() then
+		-- what the game shows for us: summons left, taps to do, and the warning over it all
+		local b = o.bands
+		for n, f in ipairs(strip.lefts) do f:SetShown(b ~= nil and o.summons and o.mana == nil and b.lefts[n] ~= nil and veil(f, "mana", b.lefts[n][1], b.lefts[n][2] >= 1 and 2 or b.lefts[n][2])) end
+		local ready = o.tap ~= nil and o.takes ~= nil and not o.busy and not o.dead
+		for n, f in ipairs(strip.asks) do
+			f:SetShown(b ~= nil and ready and o.works and b.taps[n] ~= nil and veil(f, "mana", b.taps[n][1], b.taps[n][2]))
+			f.back:SetColorTexture(0.45, 0.25, 0.95, 1)
+			f.word:SetAlpha(0.75 + 0.25 * math.sin(GetTime() * 6))
+		end
+		o.warns = b ~= nil and ready and b.low ~= nil and veil(strip.stop, "health", 0, b.low)
+		strip.stop:SetShown(o.warns)
 		local p = o.plan
-		local text, c, back = L["Life Tap"], GREY, { 1, 1, 1, 0.07 }
+		local text, c, back = L["Life Tap"], GREY, { 0.16, 0.13, 0.28, 1 }
 		if o.busy then text = L["After this cast"]
-		elseif o.hp == nil then text = L["Health unknown"]
 		elseif o.takes == nil then text = L["Reading the spell"]
+		elseif o.hp == nil then if not o.warns then text = L["Health unknown"] end
 		elseif not p.safe then text, c = L["Health too low"], RED
 		elseif o.due then
 			text = p.taps and p.taps > 1 and (L["LIFE TAP x%d"]):format(p.taps) or L["LIFE TAP"]
 			c, back = WHITE, { 0.45, 0.25, 0.95, 0.65 + 0.3 * math.sin(GetTime() * 6) }
 		end
-		btn.word:SetText(text)
-		btn.word:SetTextColor(c[1], c[2], c[3])
-		btn.back:SetColorTexture(back[1], back[2], back[3], back[4])
+		strip.seat:SetShown(o.tap ~= nil and o.summons and true or false)
+		strip.face.word:SetText(text)
+		strip.face.word:SetTextColor(c[1], c[2], c[3])
+		strip.face.back:SetColorTexture(back[1], back[2], back[3], back[4])
 	end
+	setButton(o)
 end
 
 function NS.tapSet(arg)
@@ -10663,7 +10760,11 @@ function NS.tapSet(arg)
 	elseif n then WuberHudDB.tapKeep = math.max(20, math.min(90, math.floor(n + 0.5)))
 	elseif arg ~= "" then return NS.say(L["/wuhud tap 40: a Life Tap never leaves you under 40% health (20 to 90). /wuhud tap off or on."]) end
 	if WuberHudDB.tapKeep == "off" then return NS.say(L["Life Tap: no button and no advice. /wuhud tap on brings it back."]) end
-	NS.say((L["Life Tap never leaves you under %d%% health."]):format(tonumber(WuberHudDB.tapKeep) or KEEP * 100))
+	NS.say((now.hidden and L["Life Tap warns you with HEALTH LOW under %d%% health."] or L["Life Tap never leaves you under %d%% health."]):format(tonumber(WuberHudDB.tapKeep) or KEEP * 100))
+	if arg == "" and now.hidden then -- (what the game tells here, for when something's missing)
+		local function yes(v) return v and "|cff5ce67aok|r" or "|cffff5a4dmissing|r" end
+		NS.say((L["The game hides your health and mana here. Most health %s, most mana %s, spell texts %s, summon cost %s, curves %s, warning %s."]):format(yes(now.hpMax), yes(now.manaMax), yes(now.takes), yes(now.cost), yes(band(0, 0.5)), yes(now.warns)))
+	end
 end
 function NS.tapFrames() return strip, btn, now end
 

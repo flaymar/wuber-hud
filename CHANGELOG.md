@@ -1,5 +1,10 @@
 # Changelog
 
+## Wuber HUD 2.58.1 (not on CurseForge yet)
+
+- The Life Tap button works where the game hides your health and mana from add-ons: the game itself shows how many taps to do and how many summons are left, and covers the button with HEALTH LOW when a tap would leave you under your limit
+- The walkout's stage uses more of a tall tablet
+
 ## Wuber HUD 2.58.0 (not on CurseForge yet)
 
 - The walkout follows the whole ride: the tunnel lights up while you summon, riders step out of it as they land and wait on stage until they've paid, then celebrate and leave. Up to three at once, and screens on the wall show where everyone is when there are several

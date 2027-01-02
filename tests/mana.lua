@@ -62,6 +62,38 @@ test("mana: not for everyone", function()
 end)
 test("mana: the spell's text not there yet", function()
 	local g = warlock() local text = "" g.w.env.C_Spell.GetSpellDescription = function() return text end g.mana = 20 M.run(3)
-	local _, btn, now = g.w.NS.tapFrames() ok(not now.plan.can, "not before it's known what a tap takes") eq(btn.word.text, "Reading the spell", "says so") eq(g.w.NS.tapSay(), nil, "no wrong word about health")
+	local strip, btn, now = g.w.NS.tapFrames() ok(not now.plan.can, "not before it's known what a tap takes") eq(strip.face.word.text, "Reading the spell", "says so") eq(g.w.NS.tapSay(), nil, "no wrong word about health")
 	text = "Converts |cffffffff1,065|r health into |cffffffff1,278|r mana." g.hp = 420 M.run(6) eq(now.takes, 1065, "read through colours and commas") eq(now.gives, 1278, "both") ok(not now.plan.can, "and far too much for this one") eq(#M.errors, 0, "no errors")
+end)
+-- Forever: my own health and mana are secret. A secret here is a value that can't be counted with, as in the game
+local function hush(g)
+	local e = g.w.env
+	local secret = function(v) return setmetatable({ v = v }, { __lt = function() error("compared a secret") end, __add = function() error("counted with a secret") end }) end
+	e.type = function(v) return type(v) == "table" and getmetatable(v) and rawget(v, "v") and "number" or type(v) end
+	e.UnitHealth, e.UnitPower = function() return secret(g.hp) end, function() return secret(g.mana) end
+	g.w.W.Num = function(v) if type(v) == "number" then return v end end
+	e.C_CurveUtil = { CreateCurve = function() local c = { p = {} } function c:AddPoint(x, y) assert(x >= 0 and x <= 1 and (#self.p == 0 or x > self.p[#self.p][1]), "points in order") self.p[#self.p + 1] = { x, y } end
+		function c:at(x) local a = self.p[1] for _, b in ipairs(self.p) do if b[1] >= x then return b[1] == a[1] and b[2] or a[2] + (b[2] - a[2]) * (x - a[1]) / (b[1] - a[1]) end a = b end return a[2] end return c end }
+	e.UnitHealthPercent = function(_, _, c) return secret(c:at(g.hp / 420)) end
+	e.UnitPowerPercent = function(_, _, _, c) return secret(c:at(g.mana / 560)) end
+end
+local function shown(list) local out = {} for i, f in ipairs(list) do if f.shown and f.a and f.a.v > 0.5 then out[#out + 1] = i end end return table.concat(out, ",") end
+test("mana: hidden by the game", function()
+	local g = warlock() hush(g) g.w.NS.focusOn = function() return true end M.run(3)
+	for _, x in ipairs(M.errors) do ok(false, tostring(x)) end
+	local strip, btn, now = g.w.NS.tapFrames() ok(now.hidden, "hidden") eq(now.hp, nil, "no number") ok(strip and btn, "strip and button") if not btn then return end
+	for _, f in ipairs(strip.asks) do f.SetAlpha = function(self, a) self.a = a end end for _, f in ipairs(strip.lefts) do f.SetAlpha = strip.asks[1].SetAlpha end strip.stop.SetAlpha = strip.asks[1].SetAlpha
+	local at = {} btn.SetAttribute = function(_, k, v) at[k] = v or nil end btn.live = nil
+	local function see() M.run(0.4) return shown(strip.asks), shown(strip.lefts), shown({ strip.stop }) end
+	local a, l, s = see() eq(a, "", "500 mana: no tap asked") eq(l, "4", "3 summons") eq(s, "", "healthy") eq(at.type, "spell", "and the button works")
+	g.mana = 100 a, l = see() eq(a, "1", "100: one tap") eq(l, "1", "none left")
+	for i = 1, 3 do local c = M.book(g.w, "Rider " .. ("abc"):sub(i, i)) end
+	a = see() eq(a, "6", "three waiting, 350 short: the most there is a label for") g.mana = 330 a, l = see() eq(a, "2", "120 short of three: two taps") eq(l, "3", "2 summons")
+	for mana = 0, 560 do g.mana = mana for _, f in ipairs(strip.lefts) do if f.curve then f.a = { v = f.curve:at(mana / 560) } end end local one = shown(strip.lefts) if one ~= tostring(math.floor(mana / 150) + 1) then ok(false, "at " .. mana .. " mana it says " .. one) break end end
+	for hp = 1, 420 do local low = strip.stop.curve:at(hp / 420) > 0.5 if low ~= (hp - 65 < 420 * 0.35) then ok(false, "the warning at " .. hp .. " health is wrong") break end end
+	g.hp = 200 _, _, s = see() eq(s, "1", "HEALTH LOW over it") g.hp = 420
+	g.channel = true see() eq(at.type, nil, "locked in a summon") eq(strip.face.word.text, "After this cast", "and says so") eq(strip.stop.shown, false, "nothing over that") g.channel = nil see() eq(at.type, "spell", "and back")
+	eq(g.w.NS.tapSay(), nil, "the card stays quiet on what can't be known") g.w.env.C_Spell.IsSpellUsable = function() return false, true end see() eq(g.w.NS.tapSay(), "Not enough for a summon: Life Tap", "but the game says when a summon won't go")
+	local said = #g.w.say g.w.NS.tapSet("") ok(#g.w.say >= said + 2, "and can tell what it knows")
+	g.w.env.C_CurveUtil = nil strip.stop.veil = nil see() eq(at.type, nil, "no warning possible: no button") eq(strip.face.word.text, "Health unknown", "and says why") eq(#M.errors, 0, "no errors")
 end)
